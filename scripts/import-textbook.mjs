@@ -5,15 +5,31 @@
  */
 import fs from "node:fs";
 import path from "node:path";
-import { PDFDocument } from "pdf-lib";
+import { PDFDocument, PDFName } from "pdf-lib";
 import { makeAdminClient, chunk, asDbError } from "./lib/env.mjs";
 
 const ROOT = process.cwd();
 const DERIVED = path.join(ROOT, "教材", "derived");
 const PDF_DIR = path.join(DERIVED, "pdf");
+const PDF_GENERATOR_VERSION = "2-name-escapes-fix";
+const PDF_GENERATOR_MARKER = path.join(PDF_DIR, ".generator-version");
 const TEXTBOOK_DIR = path.join(ROOT, "教材");
 const BUCKET = process.env.SUPABASE_TEXTBOOK_BUCKET?.trim() || "textbook-pdf";
 const admin = makeAdminClient();
+
+/**
+ * pdf-lib 1.17.1 解析 PDFName 时只认大写十六进制转义（如 #2D），而本书的
+ * Type0 字体写作 `/Encoding /Identity#2dH`（小写）。直接 load → copyPages → save
+ * 会把名称二次转义成 `/Identity#232dH`，导致 PDF.js 等阅读器解析不到 Identity-H CMap，
+ * 整章中文不显示（页面上只剩数字和英文）。
+ * 加载前先把名称里的 #xx 还原成真实字符，让 pdf-lib 写回正确的 `/Identity#2dH`。
+ */
+function fixPdfLibNameDecoding() {
+  if (PDFName.of("Identity#2dH").decodeText() === "Identity-H") return; // 新版 pdf-lib 已修复
+  const originalOf = PDFName.of;
+  PDFName.of = (name) =>
+    originalOf(String(name).replace(/#([0-9a-fA-F]{2})/g, (_, hex) => String.fromCharCode(parseInt(hex, 16))));
+}
 
 async function main() {
   const dataPath = path.join(DERIVED, "textbook.json");
@@ -84,9 +100,17 @@ async function main() {
   const sourcePdfName = fs.readdirSync(TEXTBOOK_DIR).find((f) => f.toLowerCase().endsWith(".pdf"));
   if (!sourcePdfName) throw new Error("教材目录中没有找到原始 PDF 文件。");
   const sourcePdfPath = path.join(TEXTBOOK_DIR, sourcePdfName);
-  const missing = chapters.filter((c) => !fs.existsSync(path.join(PDF_DIR, `${c.id}.pdf`)));
+  const cachedVersion = fs.existsSync(PDF_GENERATOR_MARKER) ? fs.readFileSync(PDF_GENERATOR_MARKER, "utf8").trim() : "";
+  // 旧版本生成的章节 PDF 字体编码已损坏，标记不一致时必须全部重建，不能直接复用缓存。
+  const regenerateAll = cachedVersion !== PDF_GENERATOR_VERSION;
+  const missing = chapters.filter((c) => regenerateAll || !fs.existsSync(path.join(PDF_DIR, `${c.id}.pdf`)));
   if (missing.length) {
-    console.log(`  · 正在从原书拆分 ${missing.length} 个章节 PDF（首次需要一点时间）…`);
+    console.log(
+      regenerateAll
+        ? `  · 章节 PDF 生成器已更新，正在重新生成全部 ${missing.length} 个章节（修正中文字体编码）…`
+        : `  · 正在从原书拆分 ${missing.length} 个章节 PDF（首次需要一点时间）…`,
+    );
+    fixPdfLibNameDecoding();
     const sourceBytes = fs.readFileSync(sourcePdfPath);
     const sourceDoc = await PDFDocument.load(sourceBytes, { ignoreEncryption: true });
     for (const chapter of missing) {
@@ -101,6 +125,7 @@ async function main() {
       fs.writeFileSync(path.join(PDF_DIR, `${chapter.id}.pdf`), bytes);
       console.log(`    - ${chapter.id}（${chapter.title}，p.${start}–${end}，${(bytes.length / 1024 / 1024).toFixed(1)} MB）`);
     }
+    fs.writeFileSync(PDF_GENERATOR_MARKER, `${PDF_GENERATOR_VERSION}\n`, "utf8");
   } else {
     console.log("  · 章节 PDF 已存在，跳过重新生成");
   }

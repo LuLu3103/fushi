@@ -69,3 +69,21 @@
 - 教材与题库计数未被破坏（2 / 21 / 89 / 1560 / 24 / 40），21 个私有章节 PDF 仍在私有 bucket。
 - 已删除 `_qa_tmp`（临时脚本、`playwright-core`、npm cache、日志、截图、结果 JSON）、`tsconfig.tsbuildinfo` 与 `.next` 构建产物；未删除 `node_modules`、`教材/derived`、`.env.local`、`.git`。
 - **最终 git 状态**：分支 `main`，`git status --short` 为空。本轮提交：`7fc77a0`（教材审计文档更新）、`e6a1d1e`（闪卡 RPC 修复 SQL），以及本报告的 docs 提交；未 push、未部署。
+
+## 后续反馈修复（主题与 PDF）
+
+日期：2026-12-26（Asia/Shanghai）
+
+### PDF 中文字体
+
+- **根因**：源 PDF 的 Type0 字体使用小写十六进制转义 `/Encoding /Identity#2dH`；pdf-lib 1.17.1 解析 `PDFName` 时只认大写 `#2D`，加载后再 `copyPages` / `save` 会把它二次转义成 `/Identity#232dH`，导致 PDF.js 类阅读器找不到 Identity-H CMap，整章中文不显示，只剩数字与英文。
+- **修复**：[scripts/import-textbook.mjs](../scripts/import-textbook.mjs) 在加载前把 `PDFName` 的 `#xx` 转义还原为实际字符，并增加生成器版本标记；标记不匹配时强制重新生成全部 21 章 PDF 并重新上传。脚本修复后已重生成并重新上传 21 章，未回退已有改动。
+- **复测**：21 章逐章按页数、汉字数核对，并用 PDF.js 渲染检查，中文显示正常。
+
+### 新主题与收尾
+
+- 全站切到近白底、亮蓝/靛紫主色、多彩模块点缀的现代无衬线主题，并移除旧装饰；1440 宽 7 个页面截图逐页目检通过，`npm run build` 通过。
+- 新增 [src/app/icon.svg](../src/app/icon.svg)（64×64、蓝→紫渐变圆角方块 + 白色书本符号，Next App Router 自动识别）并兼容默认 `/favicon.ico`；`viewport.themeColor` 改为 `#2563eb`。`/login` 与两个图标地址均返回 200，浏览器加载 `/login` 的全部资源无 404。
+- 登录页 `.login-copy h1` 桌面临界字号收敛为 `clamp(45px, 5vw, 74px)`，移动端最小字号由 36px 调为 34px，未改文案与结构。Chrome 实测 1440×1000 下两行为“把知识，”“读成自己的底气。”；921 / 1024 / 1280 和 920 / 768 / 480 / 390 / 360 / 320 宽均为两行、无孤字行。
+- **最终校验**：清理 `.next` 后重新构建；`npx tsc --noEmit` 退出 0，`npm test` 2 个文件 / 56 项全部通过，`npm run build` 退出 0。生产服务以 `next start -p 3000` 保持运行，`/login` HTTP 200 且 `<meta name="theme-color" content="#2563eb">`。
+- **仍待用户验证**：真实 DeepSeek 调用还需用户配置自己的 API Key 后联调；本次未验证真实模型返回，AI mock 结果不代表真实调用通过。

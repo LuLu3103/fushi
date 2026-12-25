@@ -22,5 +22,6 @@ _headings.txt
 _heading-analysis.txt
 _outline.txt
 *.log
+*.tsbuildinfo
 .DS_Store
 Thumbs.db
