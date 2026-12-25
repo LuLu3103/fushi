@@ -13,9 +13,12 @@ type ChatMessage = { role: "system" | "user" | "assistant"; content: string };
 
 const DEEPSEEK_TIMEOUT_MS = 50_000;
 
-function apiConfigured(): boolean {
+export const AI_NOT_CONFIGURED_MESSAGE =
+  "DeepSeek 尚未配置：请到网站“设置”页填写 DeepSeek API Key，或在服务端环境变量中配置 DEEPSEEK_API_KEY。";
+
+function envDeepSeekKey(): string | null {
   const key = process.env.DEEPSEEK_API_KEY?.trim();
-  return Boolean(key && !key.includes("YOUR_DEEPSEEK"));
+  return key && !key.includes("YOUR_DEEPSEEK") ? key : null;
 }
 
 /** 仅当显式设置 AI_MOCK_RESPONSES=true 时启用；用于离线走查与自动化测试。 */
@@ -23,8 +26,9 @@ export function useMockAI(): boolean {
   return process.env.AI_MOCK_RESPONSES === "true";
 }
 
+/** 兼容旧的同步环境变量判断；包含站内 cookie 的异步解析请使用 ai-key.ts 的 resolveAIKey。 */
 export function isAIConfigured(): boolean {
-  return useMockAI() || apiConfigured();
+  return useMockAI() || envDeepSeekKey() !== null;
 }
 
 function extractJsonObject(text: string): unknown {
@@ -55,9 +59,15 @@ function extractJsonObject(text: string): unknown {
   throw new AIServiceError("AI 返回格式不符合预期，请重试一次。");
 }
 
-async function callDeepSeek(messages: ChatMessage[], maxTokens: number, temperature: number): Promise<unknown> {
-  if (!apiConfigured()) {
-    throw new AIServiceError("DeepSeek 尚未配置：请在后端环境变量中填写 DEEPSEEK_API_KEY。", 503);
+export async function callDeepSeek(
+  messages: ChatMessage[],
+  maxTokens: number,
+  temperature: number,
+  apiKey?: string | null,
+): Promise<unknown> {
+  const key = apiKey?.trim() || envDeepSeekKey();
+  if (!key) {
+    throw new AIServiceError(AI_NOT_CONFIGURED_MESSAGE, 503);
   }
   const baseUrl = (process.env.DEEPSEEK_BASE_URL?.trim() || "https://api.deepseek.com").replace(/\/+$/, "");
   const model = process.env.DEEPSEEK_MODEL?.trim() || "deepseek-chat";
@@ -68,7 +78,7 @@ async function callDeepSeek(messages: ChatMessage[], maxTokens: number, temperat
     response = await fetch(`${baseUrl}/chat/completions`, {
       method: "POST",
       headers: {
-        Authorization: `Bearer ${process.env.DEEPSEEK_API_KEY}`,
+        Authorization: `Bearer ${key}`,
         "Content-Type": "application/json",
       },
       body: JSON.stringify({
@@ -93,7 +103,12 @@ async function callDeepSeek(messages: ChatMessage[], maxTokens: number, temperat
   if (!response.ok) {
     // 不把上游响应中可能出现的内部信息直接透传到页面。
     console.error(`[DeepSeek] request failed with status ${response.status}`);
-    if (response.status === 401) throw new AIServiceError("DeepSeek API Key 无效，请检查服务端配置。", 502);
+    if (response.status === 401) {
+      throw new AIServiceError(
+        "DeepSeek API Key 无效或已失效，请到网站“设置”页检查后重新保存，或检查服务端环境变量配置。",
+        502,
+      );
+    }
     if (response.status === 429) throw new AIServiceError("DeepSeek 请求过于频繁，请稍等片刻再试。", 502);
     throw new AIServiceError("DeepSeek 服务暂时不可用，请稍后重试。", 502);
   }
@@ -177,9 +192,9 @@ export async function getSpeakingFeedback(input: {
   prompts: string[];
   referenceAnswer: string;
   answer: string;
-}): Promise<SpeakingFeedback> {
+}, apiKey?: string | null): Promise<SpeakingFeedback> {
   if (useMockAI()) return mockSpeakingFeedback(input.answer);
-  const raw = await callDeepSeek(speakingFeedbackPrompt(input), 1200, 0.4);
+  const raw = await callDeepSeek(speakingFeedbackPrompt(input), 1200, 0.4, apiKey);
   return parseSpeakingFeedback(raw);
 }
 
@@ -269,9 +284,9 @@ export function parseMockTurn(raw: unknown, isFinal: boolean): MockTurnResponse 
   return { feedback, next_followup: next, closing: null, improvement_points: [] };
 }
 
-export async function getMockTurn(input: MockPromptInput): Promise<MockTurnResponse> {
+export async function getMockTurn(input: MockPromptInput, apiKey?: string | null): Promise<MockTurnResponse> {
   if (useMockAI()) return mockMockTurn(input);
-  const raw = await callDeepSeek(mockTurnPrompt(input), 1300, input.mode === "stress" ? 0.55 : 0.45);
+  const raw = await callDeepSeek(mockTurnPrompt(input), 1300, input.mode === "stress" ? 0.55 : 0.45, apiKey);
   return parseMockTurn(raw, input.isFinal);
 }
 

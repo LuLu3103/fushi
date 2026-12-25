@@ -15,6 +15,7 @@ import {
   Menu,
   Mic,
   Quote,
+  Settings,
   Timer,
   X,
   type LucideIcon,
@@ -49,6 +50,10 @@ const NAV_GROUPS: NavGroup[] = [
       { label: "错题本", href: "/interview/mistakes", icon: BookmarkX },
       { label: "模拟面试", href: "/interview/mock", icon: Timer },
     ],
+  },
+  {
+    label: "系统",
+    items: [{ label: "设置", href: "/settings", icon: Settings }],
   },
 ];
 

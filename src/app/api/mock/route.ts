@@ -4,6 +4,7 @@ import { createClient } from "@/lib/supabase/server";
 import { MAX_MOCK_QUESTIONS, MIN_MOCK_QUESTIONS } from "@/lib/constants";
 
 export const runtime = "nodejs";
+export const maxDuration = 60;
 
 export async function POST(request: Request) {
   try {

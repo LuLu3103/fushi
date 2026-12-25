@@ -1,9 +1,11 @@
 import { NextResponse } from "next/server";
 import { createClient } from "@/lib/supabase/server";
-import { AIServiceError, getMockTurn, isAIConfigured } from "@/lib/ai";
+import { AIServiceError, AI_NOT_CONFIGURED_MESSAGE, getMockTurn } from "@/lib/ai";
+import { resolveAIKey } from "@/lib/ai-key";
 import type { FollowupItem, MockSession, MockSessionQuestion } from "@/lib/types";
 
 export const runtime = "nodejs";
+export const maxDuration = 60;
 
 function nowIso() {
   return new Date().toISOString();
@@ -75,7 +77,8 @@ export async function POST(request: Request) {
       if (answer.length < 1) return NextResponse.json({ error: "请先写下你的回答。" }, { status: 400 });
       if (answer.length > 6000) return NextResponse.json({ error: "回答过长，请控制在 6000 字符以内。" }, { status: 400 });
       if (sq.phase !== "main_answering") return conflict("主答已提交或当前状态已变化，请刷新页面。");
-      if (!isAIConfigured()) return NextResponse.json({ error: "DeepSeek 尚未配置，无法生成追问。" }, { status: 503 });
+      const ai = await resolveAIKey();
+      if (ai.source === "none") return NextResponse.json({ error: AI_NOT_CONFIGURED_MESSAGE }, { status: 503 });
       const elapsed = elapsedSeconds(sq.phase_started_at);
       const mode = await modeOfSession(supabase, sq.session_id);
       const turn = await getMockTurn({
@@ -88,7 +91,7 @@ export async function POST(request: Request) {
         mainAnswer: answer,
         followups: [],
         isFinal: false,
-      });
+      }, ai.key);
       if (!turn.next_followup) throw new AIServiceError("AI 没有生成追问，请重试。");
       const followups: FollowupItem[] = [{ round: 1, prompt: turn.next_followup, answer: null, feedback: null }];
       const now = nowIso();
@@ -122,7 +125,8 @@ export async function POST(request: Request) {
         return conflict("当前追问状态已变化，请刷新页面。");
       }
       if (!sq.main_answer) return conflict("尚未保存主答，请刷新页面。");
-      if (!isAIConfigured()) return NextResponse.json({ error: "DeepSeek 尚未配置，无法生成追问。" }, { status: 503 });
+      const ai = await resolveAIKey();
+      if (ai.source === "none") return NextResponse.json({ error: AI_NOT_CONFIGURED_MESSAGE }, { status: 503 });
 
       const existing = Array.isArray(sq.followups) ? (sq.followups as FollowupItem[]) : [];
       const current = existing.find((f) => f.round === round);
@@ -143,7 +147,7 @@ export async function POST(request: Request) {
         mainAnswer: sq.main_answer,
         followups: completedHistory,
         isFinal,
-      });
+      }, ai.key);
       const nextFollowups: FollowupItem[] = completedHistory.map((f) =>
         f.round === round ? { ...f, feedback: turn.feedback } : f,
       );

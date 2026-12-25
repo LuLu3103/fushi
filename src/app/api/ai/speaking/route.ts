@@ -1,8 +1,10 @@
 import { NextResponse } from "next/server";
 import { createClient } from "@/lib/supabase/server";
-import { AIServiceError, getSpeakingFeedback, isAIConfigured, useMockAI } from "@/lib/ai";
+import { AIServiceError, AI_NOT_CONFIGURED_MESSAGE, getSpeakingFeedback, useMockAI } from "@/lib/ai";
+import { resolveAIKey } from "@/lib/ai-key";
 
 export const runtime = "nodejs";
+export const maxDuration = 60;
 
 export async function POST(request: Request) {
   try {
@@ -17,15 +19,16 @@ export async function POST(request: Request) {
     if (!questionId) return NextResponse.json({ error: "缺少口语题目。" }, { status: 400 });
     if (answer.length < 20) return NextResponse.json({ error: "请至少写 20 个字符的英文回答，再交给 AI 反馈。" }, { status: 400 });
     if (answer.length > 6000) return NextResponse.json({ error: "回答过长，请控制在 6000 字符以内。" }, { status: 400 });
-    if (!isAIConfigured()) {
-      return NextResponse.json({ error: "DeepSeek 尚未配置。请在后端环境变量中填写 DEEPSEEK_API_KEY。" }, { status: 503 });
-    }
-
     const supabase = await createClient();
     const {
       data: { user },
     } = await supabase.auth.getUser();
     if (!user) return NextResponse.json({ error: "请先登录后再提交练习。" }, { status: 401 });
+
+    const ai = await resolveAIKey();
+    if (ai.source === "none") {
+      return NextResponse.json({ error: AI_NOT_CONFIGURED_MESSAGE }, { status: 503 });
+    }
 
     const { data: question, error: qError } = await supabase
       .from("speaking_questions")
@@ -42,7 +45,7 @@ export async function POST(request: Request) {
       prompts,
       referenceAnswer: question.reference_answer,
       answer,
-    });
+    }, ai.key);
 
     const { data: attempt, error: insertError } = await supabase
       .from("speaking_attempts")
