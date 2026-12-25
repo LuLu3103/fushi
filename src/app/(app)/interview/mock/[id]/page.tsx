@@ -1,0 +1,500 @@
+"use client";
+
+import { useCallback, useEffect, useMemo, useState } from "react";
+import Link from "next/link";
+import { useParams, useRouter } from "next/navigation";
+import {
+  ArrowLeft,
+  ArrowRight,
+  Check,
+  Clock,
+  Flame,
+  Heart,
+  Play,
+  Send,
+  Sparkles,
+  Timer,
+} from "lucide-react";
+import { InlineError, LoadingBlock, PageHeader, Spinner, Tag } from "@/components/ui";
+import { createClient } from "@/lib/supabase/client";
+import { DIFFICULTY_LABELS, MOCK_MODES, MOCK_TIME_LIMITS, MOCK_TOTAL_QUESTION_LIMIT } from "@/lib/constants";
+import { formatDuration } from "@/lib/study";
+import type { FollowupItem, MockSession, MockSessionQuestion } from "@/lib/types";
+
+const PHASE_LABEL: Record<string, string> = {
+  pending: "等待中",
+  main_thinking: "主答 · 思考中",
+  main_answering: "主答 · 作答中",
+  followup_thinking: "追问 · 思考中",
+  followup_answering: "追问 · 作答中",
+  completed: "本题已完成",
+};
+
+function messageOf(error: unknown): string {
+  if (error instanceof Error) return error.message;
+  if (error && typeof error === "object" && "message" in error) return String((error as { message: unknown }).message);
+  return "发生了未知错误";
+}
+
+function phaseLimit(phase: string): number {
+  if (phase === "main_thinking") return MOCK_TIME_LIMITS.mainThinking;
+  if (phase === "main_answering") return MOCK_TIME_LIMITS.mainAnswering;
+  if (phase === "followup_thinking") return MOCK_TIME_LIMITS.followupThinking;
+  if (phase === "followup_answering") return MOCK_TIME_LIMITS.followupAnswering;
+  return 0;
+}
+
+export default function MockSessionPage() {
+  const supabase = useMemo(() => createClient(), []);
+  const router = useRouter();
+  const params = useParams<{ id: string }>();
+  const sessionId = typeof params.id === "string" ? params.id : params.id?.[0] || "";
+
+  const [session, setSession] = useState<MockSession | null>(null);
+  const [questions, setQuestions] = useState<MockSessionQuestion[]>([]);
+  const [loading, setLoading] = useState(true);
+  const [error, setError] = useState("");
+  const [actionError, setActionError] = useState("");
+  const [busyAction, setBusyAction] = useState<string | null>(null);
+  const [now, setNow] = useState<number>(() => Date.now());
+  const [answerText, setAnswerText] = useState("");
+
+  const refresh = useCallback(
+    async (showLoading: boolean) => {
+      if (!sessionId) {
+        setError("缺少模拟场次。");
+        setLoading(false);
+        return;
+      }
+      if (showLoading) setLoading(true);
+      try {
+        const [sRes, qRes] = await Promise.all([
+          supabase.from("mock_sessions").select("*").eq("id", sessionId).maybeSingle(),
+          supabase.from("mock_session_questions").select("*").eq("session_id", sessionId).order("position", { ascending: true }),
+        ]);
+        const firstError = sRes.error || qRes.error;
+        if (firstError) throw firstError;
+        if (!sRes.data) {
+          setSession(null);
+          setQuestionDataError("没有找到这次模拟面试，可能链接有误或不属于当前账号。");
+          return;
+        }
+        const s = sRes.data as MockSession;
+        if (s.status === "completed") {
+          router.replace(`/interview/mock/${sessionId}/review`);
+          return;
+        }
+        setSession(s);
+        setQuestions((qRes.data || []) as MockSessionQuestion[]);
+        setError("");
+      } catch (err) {
+        setError(messageOf(err));
+      } finally {
+        if (showLoading) setLoading(false);
+      }
+    },
+    [router, sessionId, supabase],
+  );
+
+  function setQuestionDataError(message: string) {
+    setError(message);
+    setLoading(false);
+  }
+
+  useEffect(() => {
+    refresh(true);
+  }, [refresh]);
+
+  useEffect(() => {
+    const timer = window.setInterval(() => setNow(Date.now()), 250);
+    return () => window.clearInterval(timer);
+  }, []);
+
+  const current = useMemo(
+    () => (session ? questions.find((q) => q.position === session.current_position) || null : null),
+    [questions, session],
+  );
+
+  useEffect(() => {
+    setAnswerText("");
+    setActionError("");
+    if (current?.id) window.scrollTo({ top: 0, behavior: "smooth" });
+  }, [current?.id]);
+
+  const phase = current?.phase || "pending";
+  const phaseElapsed =
+    current?.phase_started_at && phase !== "completed" && phase !== "pending"
+      ? Math.max(0, Math.floor((now - new Date(current.phase_started_at).getTime()) / 1000))
+      : 0;
+  const limit = phaseLimit(phase);
+  const overLimit = limit > 0 && phaseElapsed > limit;
+  const thinkingTotal = current
+    ? current.thinking_seconds + (phase === "main_thinking" || phase === "followup_thinking" ? phaseElapsed : 0)
+    : 0;
+  const answeringTotal = current
+    ? current.answering_seconds + (phase === "main_answering" || phase === "followup_answering" ? phaseElapsed : 0)
+    : 0;
+  const totalSeconds = session ? Math.max(0, Math.floor((now - new Date(session.started_at).getTime()) / 1000)) : 0;
+  const isFollowupPhase = phase === "followup_thinking" || phase === "followup_answering";
+  const activeFollowup: FollowupItem | null =
+    current && current.current_round > 0 ? current.followups.find((f) => f.round === current.current_round) || null : null;
+  const pastFollowups = current ? current.followups.filter((f) => Boolean(f.answer)) : [];
+  const isLastQuestion = session ? session.current_position >= session.question_count - 1 : false;
+  const modeMeta = session ? MOCK_MODES[session.mode] : null;
+
+  async function perform(action: string, payload: Record<string, unknown> = {}) {
+    if (!current || busyAction) return;
+    setBusyAction(action);
+    setActionError("");
+    try {
+      const response = await fetch("/api/mock/question", {
+        method: "POST",
+        headers: { "Content-Type": "application/json" },
+        body: JSON.stringify({ action, sessionQuestionId: current.id, ...payload }),
+      });
+      const data = (await response.json().catch(() => ({}))) as { error?: string; done?: boolean };
+      if (!response.ok) throw new Error(data.error || "本轮操作没有完成，请稍后重试。");
+      setAnswerText("");
+      if (action === "advance" && data.done) {
+        router.replace(`/interview/mock/${sessionId}/review`);
+        return;
+      }
+      await refresh(false);
+    } catch (err) {
+      setActionError(messageOf(err));
+    } finally {
+      setBusyAction(null);
+    }
+  }
+
+  function submitAnswer() {
+    if (!current || !answerText.trim() || busyAction) return;
+    if (phase === "main_answering") {
+      perform("submit_main", { answer: answerText.trim() });
+    } else if (phase === "followup_answering") {
+      perform("submit_followup", { round: current.current_round, answer: answerText.trim() });
+    }
+  }
+
+  function renderLegacyAnswer(text: string) {
+    return text.split(/\n{2,}/).filter(Boolean).map((part, idx) => (
+      <p key={idx} style={{ whiteSpace: "pre-wrap" }}>
+        {part}
+      </p>
+    ));
+  }
+
+  if (loading) {
+    return (
+      <>
+        <PageHeader kicker="MOCK ROOM · 模拟面试" title="正在进入考场…" description="在计时里，把知识讲成自己的话。" />
+        <div className="panel">
+          <LoadingBlock label="正在加载这一场模拟…" />
+        </div>
+      </>
+    );
+  }
+
+  if (error || !session) {
+    return (
+      <>
+        <PageHeader kicker="MOCK ROOM · 模拟面试" title="这一场暂时进不去。" />
+        <div className="panel" style={{ padding: 18 }}>
+          <InlineError>
+            <div>
+              <strong>读取模拟失败：</strong>
+              {error || "没有找到这次模拟。"}
+              <button type="button" className="btn btn-secondary btn-sm" style={{ marginLeft: 10 }} onClick={() => refresh(true)}>
+                重试
+              </button>
+              <Link href="/interview/mock" className="btn btn-ghost btn-sm" style={{ marginLeft: 6 }}>
+                回到模拟首页
+              </Link>
+            </div>
+          </InlineError>
+        </div>
+      </>
+    );
+  }
+
+  if (session.status === "abandoned") {
+    return (
+      <>
+        <PageHeader kicker="MOCK ROOM · 模拟面试" title="这一场已经结束。" />
+        <div className="panel" style={{ padding: 24 }}>
+          <p className="muted-text">这场模拟已标记为放弃，无法继续作答。可以回到模拟首页开启新的一场。</p>
+          <Link href="/interview/mock" className="btn btn-primary btn-sm" style={{ marginTop: 14 }}>
+            回到模拟首页
+          </Link>
+        </div>
+      </>
+    );
+  }
+
+  if (!current) {
+    return (
+      <>
+        <PageHeader kicker="MOCK ROOM · 模拟面试" title="正在整理考场…" />
+        <div className="panel">
+          <InlineError>没有找到当前题目。请刷新页面；如果问题持续，回到模拟首页查看记录。</InlineError>
+        </div>
+      </>
+    );
+  }
+
+  const submitting = busyAction === "submit_main" || busyAction === "submit_followup";
+
+  return (
+    <>
+      <PageHeader
+        kicker="MOCK ROOM · 模拟面试"
+        title="像在考场一样，把思路说清楚。"
+        description="时间会一直走，但不会替你做决定。超时只会提醒，不会自动结束；把每一问答成自己的话。"
+        actions={
+          <Link href="/interview/mock" className="btn btn-secondary btn-sm">
+            <ArrowLeft size={14} /> 暂时离开 · 计时继续
+          </Link>
+        }
+      />
+
+      <div className="mock-room-top panel animate-enter">
+        <div className="mock-progress-main">
+          <div className="mock-progress-label">
+            <span>
+              第 <strong>{session.current_position + 1}</strong> / {session.question_count} 题
+            </span>
+            <span>{modeMeta?.name} · {MOCK_TOTAL_QUESTION_LIMIT} 轮追问</span>
+          </div>
+          <div className="mock-progress-dots" aria-hidden="true">
+            {Array.from({ length: session.question_count }, (_, idx) => {
+              const q = questions.find((item) => item.position === idx);
+              const state = q?.phase === "completed" ? "done" : idx === session.current_position ? "now" : "todo";
+              return <i key={idx} className={state} />;
+            })}
+          </div>
+        </div>
+        <div className="mock-session-timer">
+          <Timer size={15} /> 本场用时 <strong>{formatDuration(totalSeconds)}</strong>
+        </div>
+      </div>
+
+      <div className="mock-room-grid animate-enter-delay">
+        <section className="panel mock-main-panel" aria-live="polite">
+          <div className="mock-q-head">
+            <div className="mock-q-tags">
+              <Tag tone="clay">{current.category}</Tag>
+              <Tag tone="muted">{DIFFICULTY_LABELS[current.difficulty] || "基础"}</Tag>
+            </div>
+            <span className={`mock-phase-badge phase-${phase} ${overLimit ? "is-over" : ""}`}>
+              {PHASE_LABEL[phase] || phase}
+              {overLimit ? " · 已超时" : ""}
+            </span>
+          </div>
+
+          <h1 className="mock-room-question">{current.question}</h1>
+
+          {current.main_answer ? (
+            <div className="mock-main-record">
+              <details className="mock-main-answer">
+                <summary>
+                  <span>你的主答</span>
+                  <small>点击展开 / 收起</small>
+                </summary>
+                <div className="mock-answer-plain">{renderLegacyAnswer(current.main_answer)}</div>
+              </details>
+              {current.main_feedback ? (
+                <div className="mock-feedback-bubble">
+                  <span>主答反馈</span>
+                  <p>{current.main_feedback}</p>
+                </div>
+              ) : null}
+            </div>
+          ) : null}
+
+          {pastFollowups.length > 0 ? (
+            <div className="mock-followup-history">
+              {pastFollowups.map((f) => (
+                <div className="mock-round-card" key={f.round}>
+                  <div className="mock-round-head">
+                    <span>追问 {f.round} / {MOCK_TOTAL_QUESTION_LIMIT}</span>
+                    <span>已记录</span>
+                  </div>
+                  <p className="mock-round-prompt">{f.prompt}</p>
+                  <div className="mock-answer-record">
+                    <span>我的回答</span>
+                    <div className="mock-answer-plain">{renderLegacyAnswer(f.answer || "")}</div>
+                  </div>
+                  {f.feedback ? (
+                    <div className="mock-feedback-bubble">
+                      <span>AI 反馈</span>
+                      <p>{f.feedback}</p>
+                    </div>
+                  ) : null}
+                </div>
+              ))}
+            </div>
+          ) : null}
+
+          {isFollowupPhase && activeFollowup ? (
+            <div className="mock-active-followup">
+              <p className="mock-active-kicker">
+                <Sparkles size={13} /> 追问 {current.current_round} / {MOCK_TOTAL_QUESTION_LIMIT}
+              </p>
+              <h2>{activeFollowup.prompt}</h2>
+              <p className="mock-active-note">
+                {session.mode === "gentle" ? "温和追问：接住提示，再把思路说完整。" : "压力追问：先稳住结构，再给出依据与边界。"}
+              </p>
+            </div>
+          ) : null}
+
+          {phase === "completed" ? (
+            <div className="mock-complete-block animate-enter">
+              <div className="mock-closing">
+                <p className="section-eyebrow">QUESTION CLOSED</p>
+                <h2>本题收束</h2>
+                {current.closing_feedback ? <p>{current.closing_feedback}</p> : <p>本题的三轮追问已完成。</p>}
+              </div>
+              {(current.improvement_points || []).length ? (
+                <div className="mock-improvement-points">
+                  <p>带走这几条改进点</p>
+                  <ul>
+                    {(current.improvement_points || []).map((point, idx) => (
+                      <li key={idx}>{point}</li>
+                    ))}
+                  </ul>
+                </div>
+              ) : null}
+            </div>
+          ) : null}
+
+          <div className="mock-control-zone">
+            {phase === "main_thinking" || phase === "followup_thinking" ? (
+              <div className="mock-thinking-box">
+                <span className="mock-thinking-icon">
+                  <Clock size={20} />
+                </span>
+                <div>
+                  <h3>{phase === "main_thinking" ? "先想一想，再开始作答" : "先组织一下，再回答追问"}</h3>
+                  <p>
+                    {phase === "main_thinking"
+                      ? "思考时间会单独记录。准备好后点“开始作答”，作答计时才会开始。"
+                      : "追问不是抢答。想清楚它真正问的是什么，再开始作答。"}
+                  </p>
+                </div>
+                <button type="button" className="btn btn-primary btn-lg" onClick={() => perform("begin_answer")} disabled={busyAction !== null}>
+                  {busyAction === "begin_answer" ? <Spinner /> : <Play size={16} fill="currentColor" />}
+                  {phase === "main_thinking" ? "开始作答" : "开始回答追问"}
+                </button>
+              </div>
+            ) : null}
+
+            {phase === "main_answering" || phase === "followup_answering" ? (
+              <div className="mock-answer-input">
+                <label htmlFor="mock-answer">
+                  {phase === "main_answering" ? "写下你的主答" : `写下你对第 ${current.current_round} 轮追问的回答`}
+                </label>
+                <textarea
+                  id="mock-answer"
+                  className="textarea mock-answer-textarea"
+                  value={answerText}
+                  onChange={(event) => setAnswerText(event.target.value)}
+                  placeholder={
+                    phase === "main_answering"
+                      ? "像口述一样，把思路写下来：先给判断，再给依据，最后说明边界…"
+                      : "直接回应这道追问。如果暂时不确定，也可以说明你的推理与需要查证的部分…"
+                  }
+                  disabled={submitting}
+                  autoFocus
+                />
+                <div className="mock-answer-actions">
+                  <span>{submitting ? "AI 正在阅读你的回答，并准备下一轮反馈…" : "提交后会生成反馈；同一题最多 3 轮追问。"}</span>
+                  <button type="button" className="btn btn-primary" onClick={submitAnswer} disabled={submitting || !answerText.trim()}>
+                    {submitting ? <Spinner /> : <Send size={15} />}
+                    {submitting ? "正在生成反馈…" : "提交回答"}
+                  </button>
+                </div>
+              </div>
+            ) : null}
+
+            {phase === "completed" ? (
+              <div className="mock-next-row">
+                <div>
+                  <strong>{isLastQuestion ? "所有题目都完成了。" : "这一题完成了，继续下一题。"}</strong>
+                  <span>{isLastQuestion ? "本场总用时与全部记录会保存到复盘页。" : "下一题会重新开始思考计时。"}</span>
+                </div>
+                <button type="button" className="btn btn-primary btn-lg" onClick={() => perform("advance")} disabled={busyAction !== null}>
+                  {busyAction === "advance" ? <Spinner /> : null}
+                  {isLastQuestion ? "完成本场，查看复盘" : "进入下一题"} <ArrowRight size={16} />
+                </button>
+              </div>
+            ) : null}
+
+            {actionError ? (
+              <div className="notice notice-error" style={{ marginTop: 13 }} role="alert">
+                <div>
+                  {actionError}
+                  <button type="button" className="btn btn-secondary btn-sm" style={{ marginLeft: 10 }} onClick={() => refresh(false)} disabled={busyAction !== null}>
+                    刷新进度
+                  </button>
+                </div>
+              </div>
+            ) : null}
+          </div>
+        </section>
+
+        <aside className="mock-room-side" aria-label="计时与当前状态">
+          <section className="panel mock-timer-card">
+            <p className="section-eyebrow">LIVE TIMER</p>
+            {phase === "completed" ? (
+              <div className="mock-timer-complete">
+                <span className="mock-timer-check"><Check size={18} /></span>
+                <strong>本题已完成</strong>
+                <p>可以查看收束反馈，或进入下一题。</p>
+              </div>
+            ) : (
+              <>
+                <p className="mock-timer-phase">{PHASE_LABEL[phase] || "准备中"}</p>
+                <p className={`mock-timer-now ${overLimit ? "is-over" : ""}`}>{formatDuration(phaseElapsed)}</p>
+                <p className={`mock-timer-limit ${overLimit ? "is-over" : ""}`}>
+                  {overLimit ? `已超时 +${formatDuration(phaseElapsed - limit)} · 仍可继续` : `建议 ${formatDuration(limit)} · 剩余 ${formatDuration(Math.max(0, limit - phaseElapsed))}`}
+                </p>
+                <div className="mock-timer-track" aria-hidden="true">
+                  <span className={overLimit ? "is-over" : ""} style={{ width: `${Math.min(100, limit ? (phaseElapsed / limit) * 100 : 0)}%` }} />
+                </div>
+              </>
+            )}
+            <div className="mock-question-totals">
+              <div>
+                <span>本题思考合计</span>
+                <strong>{formatDuration(thinkingTotal)}</strong>
+              </div>
+              <div>
+                <span>本题作答合计</span>
+                <strong>{formatDuration(answeringTotal)}</strong>
+              </div>
+            </div>
+            <p className="mock-timer-note">思考与作答按服务器时间戳累计；超出建议时长只提醒，不强制终止。</p>
+          </section>
+
+          <section className={`panel mock-mode-card ${session.mode}`}>
+            <span className="mock-mode-icon">{session.mode === "gentle" ? <Heart size={18} /> : <Flame size={18} />}</span>
+            <div>
+              <p className="section-eyebrow">MODE</p>
+              <h3>{modeMeta?.name}</h3>
+              <p>{modeMeta?.description}</p>
+            </div>
+          </section>
+
+          <section className="panel mock-rules-card">
+            <p className="section-eyebrow">IN THE ROOM</p>
+            <ul>
+              <li>每道主答后进入 <b>3 轮追问</b>，每轮都单独保存。</li>
+              <li>先点“开始作答”再输入，思考与作答分开计时。</li>
+              <li>如暂时离开，本场计时继续；回来可接着作答。</li>
+            </ul>
+          </section>
+        </aside>
+      </div>
+    </>
+  );
+}

@@ -1,0 +1,645 @@
+[
+  {
+    "type": "part",
+    "title": "总论",
+    "page": 13
+  },
+  {
+    "type": "chapter",
+    "title": "第一章绪论",
+    "page": 14
+  },
+  {
+    "type": "chapter",
+    "title": "第二章肿瘤流行病学",
+    "page": 18
+  },
+  {
+    "type": "section",
+    "title": "第一节肿瘤流行病学的概念",
+    "page": 18,
+    "parent": "第二章肿瘤流行病学"
+  },
+  {
+    "type": "section",
+    "title": "第二节肿瘤的描述性流行病学",
+    "page": 19,
+    "parent": "第二章肿瘤流行病学"
+  },
+  {
+    "type": "section",
+    "title": "第三节肿瘤的分析性流行病学",
+    "page": 22,
+    "parent": "第二章肿瘤流行病学"
+  },
+  {
+    "type": "section",
+    "title": "第四节肿瘤的预防控制",
+    "page": 25,
+    "parent": "第二章肿瘤流行病学"
+  },
+  {
+    "type": "section",
+    "title": "第五节肿瘤的临床流行病学",
+    "page": 27,
+    "parent": "第二章肿瘤流行病学"
+  },
+  {
+    "type": "chapter",
+    "title": "第三章肿瘤病因学",
+    "page": 31
+  },
+  {
+    "type": "section",
+    "title": "第一节分子生物学基础",
+    "page": 31,
+    "parent": "第三章肿瘤病因学"
+  },
+  {
+    "type": "section",
+    "title": "第二节外源性致癌因素",
+    "page": 33,
+    "parent": "第三章肿瘤病因学"
+  },
+  {
+    "type": "section",
+    "title": "第三节肿瘤发生的机体因素",
+    "page": 42,
+    "parent": "第三章肿瘤病因学"
+  },
+  {
+    "type": "section",
+    "title": "第四节肿瘤干细胞学说",
+    "page": 45,
+    "parent": "第三章肿瘤病因学"
+  },
+  {
+    "type": "section",
+    "title": "第五节肿瘤基因组学",
+    "page": 46,
+    "parent": "第三章肿瘤病因学"
+  },
+  {
+    "type": "chapter",
+    "title": "第四章肿瘤病理学",
+    "page": 51
+  },
+  {
+    "type": "section",
+    "title": "第一节肿瘤的病理命名、分类、分级及分期",
+    "page": 51,
+    "parent": "第四章肿瘤病理学"
+  },
+  {
+    "type": "section",
+    "title": "第二节肿瘤病理诊断",
+    "page": 55,
+    "parent": "第四章肿瘤病理学"
+  },
+  {
+    "type": "section",
+    "title": "第三节分子病理诊断",
+    "page": 61,
+    "parent": "第四章肿瘤病理学"
+  },
+  {
+    "type": "chapter",
+    "title": "第五章肿瘤影像学检查",
+    "page": 70
+  },
+  {
+    "type": "section",
+    "title": "第一节CT检查",
+    "page": 71,
+    "parent": "第五章肿瘤影像学检查"
+  },
+  {
+    "type": "section",
+    "title": "第二节磁共振成像检查",
+    "page": 76,
+    "parent": "第五章肿瘤影像学检查"
+  },
+  {
+    "type": "section",
+    "title": "第三节X线检查",
+    "page": 81,
+    "parent": "第五章肿瘤影像学检查"
+  },
+  {
+    "type": "section",
+    "title": "第四节单光子发射计算机断层成像（SPECT）检查",
+    "page": 85,
+    "parent": "第五章肿瘤影像学检查"
+  },
+  {
+    "type": "section",
+    "title": "第五节正电子发射断层成像（PET）检查",
+    "page": 88,
+    "parent": "第五章肿瘤影像学检查"
+  },
+  {
+    "type": "section",
+    "title": "第六节肿瘤的超声影像诊断",
+    "page": 92,
+    "parent": "第五章肿瘤影像学检查"
+  },
+  {
+    "type": "section",
+    "title": "第七节肿瘤介入诊断",
+    "page": 95,
+    "parent": "第五章肿瘤影像学检查"
+  },
+  {
+    "type": "chapter",
+    "title": "第六章肿瘤临床诊断与标志物检查",
+    "page": 98
+  },
+  {
+    "type": "section",
+    "title": "第一节肿瘤临床诊断",
+    "page": 98,
+    "parent": "第六章肿瘤临床诊断与标志物检查"
+  },
+  {
+    "type": "section",
+    "title": "第二节内镜检查",
+    "page": 103,
+    "parent": "第六章肿瘤临床诊断与标志物检查"
+  },
+  {
+    "type": "section",
+    "title": "第三节肿瘤标志物检查",
+    "page": 104,
+    "parent": "第六章肿瘤临床诊断与标志物检查"
+  },
+  {
+    "type": "chapter",
+    "title": "第七章肿瘤的外科治疗",
+    "page": 119
+  },
+  {
+    "type": "section",
+    "title": "第一节肿瘤外科的发展",
+    "page": 119,
+    "parent": "第七章肿瘤的外科治疗"
+  },
+  {
+    "type": "section",
+    "title": "第二节肿瘤外科的作用",
+    "page": 120,
+    "parent": "第七章肿瘤的外科治疗"
+  },
+  {
+    "type": "section",
+    "title": "第三节肿瘤外科治疗原则",
+    "page": 121,
+    "parent": "第七章肿瘤的外科治疗"
+  },
+  {
+    "type": "section",
+    "title": "第四节肿瘤手术的应用",
+    "page": 123,
+    "parent": "第七章肿瘤的外科治疗"
+  },
+  {
+    "type": "section",
+    "title": "第五节肿瘤手术注意事项",
+    "page": 125,
+    "parent": "第七章肿瘤的外科治疗"
+  },
+  {
+    "type": "section",
+    "title": "第六节肿瘤外科治疗发展趋势",
+    "page": 125,
+    "parent": "第七章肿瘤的外科治疗"
+  },
+  {
+    "type": "chapter",
+    "title": "第八章肿瘤的内科治疗",
+    "page": 129
+  },
+  {
+    "type": "section",
+    "title": "第一节细胞毒抗肿瘤药物的化疗",
+    "page": 129,
+    "parent": "第八章肿瘤的内科治疗"
+  },
+  {
+    "type": "section",
+    "title": "第二节分子靶向药物治疗",
+    "page": 141,
+    "parent": "第八章肿瘤的内科治疗"
+  },
+  {
+    "type": "chapter",
+    "title": "第九章肿瘤放射治疗",
+    "page": 148
+  },
+  {
+    "type": "section",
+    "title": "第一节放射物理学与放射生物学基础",
+    "page": 148,
+    "parent": "第九章肿瘤放射治疗"
+  },
+  {
+    "type": "section",
+    "title": "第二节放射治疗设备与治疗流程",
+    "page": 150,
+    "parent": "第九章肿瘤放射治疗"
+  },
+  {
+    "type": "section",
+    "title": "第三节放射治疗的临床应用",
+    "page": 152,
+    "parent": "第九章肿瘤放射治疗"
+  },
+  {
+    "type": "section",
+    "title": "第四节肿瘤放射治疗的新进展",
+    "page": 154,
+    "parent": "第九章肿瘤放射治疗"
+  },
+  {
+    "type": "chapter",
+    "title": "第十章其他治疗",
+    "page": 156
+  },
+  {
+    "type": "section",
+    "title": "第一节中医治疗",
+    "page": 156,
+    "parent": "第十章其他治疗"
+  },
+  {
+    "type": "section",
+    "title": "第二节肿瘤介入治疗",
+    "page": 159,
+    "parent": "第十章其他治疗"
+  },
+  {
+    "type": "section",
+    "title": "第三节肿瘤生物治疗",
+    "page": 164,
+    "parent": "第十章其他治疗"
+  },
+  {
+    "type": "section",
+    "title": "第四节微波、超声及激光治疗",
+    "page": 172,
+    "parent": "第十章其他治疗"
+  },
+  {
+    "type": "chapter",
+    "title": "第十一章癌痛治疗及临终关怀",
+    "page": 177
+  },
+  {
+    "type": "section",
+    "title": "第一节癌症疼痛的处理",
+    "page": 177,
+    "parent": "第十一章癌痛治疗及临终关怀"
+  },
+  {
+    "type": "section",
+    "title": "第二节终末期癌症患者的处理",
+    "page": 182,
+    "parent": "第十一章癌痛治疗及临终关怀"
+  },
+  {
+    "type": "chapter",
+    "title": "第十二章癌症患者的心理治疗",
+    "page": 186
+  },
+  {
+    "type": "section",
+    "title": "第一节癌症患者的常见心理反应",
+    "page": 186,
+    "parent": "第十二章癌症患者的心理治疗"
+  },
+  {
+    "type": "section",
+    "title": "第二节癌症患者的心理治疗",
+    "page": 187,
+    "parent": "第十二章癌症患者的心理治疗"
+  },
+  {
+    "type": "section",
+    "title": "第三节心理治疗的一般原则",
+    "page": 193,
+    "parent": "第十二章癌症患者的心理治疗"
+  },
+  {
+    "type": "chapter",
+    "title": "第十三章循证医学、转化医学及个体化医学",
+    "page": 195
+  },
+  {
+    "type": "section",
+    "title": "第一节循证医学",
+    "page": 195,
+    "parent": "第十三章循证医学、转化医学及个体化医学"
+  },
+  {
+    "type": "section",
+    "title": "第二节转化医学",
+    "page": 197,
+    "parent": "第十三章循证医学、转化医学及个体化医学"
+  },
+  {
+    "type": "section",
+    "title": "第三节个体化医学",
+    "page": 198,
+    "parent": "第十三章循证医学、转化医学及个体化医学"
+  },
+  {
+    "type": "part",
+    "title": "各论",
+    "page": 199
+  },
+  {
+    "type": "chapter",
+    "title": "第十四章头颈部肿瘤",
+    "page": 200
+  },
+  {
+    "type": "section",
+    "title": "第一节颅脑肿瘤",
+    "page": 200,
+    "parent": "第十四章头颈部肿瘤"
+  },
+  {
+    "type": "section",
+    "title": "第二节鼻咽癌",
+    "page": 208,
+    "parent": "第十四章头颈部肿瘤"
+  },
+  {
+    "type": "section",
+    "title": "第三节喉癌",
+    "page": 218,
+    "parent": "第十四章头颈部肿瘤"
+  },
+  {
+    "type": "section",
+    "title": "第四节甲状腺癌",
+    "page": 223,
+    "parent": "第十四章头颈部肿瘤"
+  },
+  {
+    "type": "section",
+    "title": "第五节舌癌",
+    "page": 230,
+    "parent": "第十四章头颈部肿瘤"
+  },
+  {
+    "type": "section",
+    "title": "第六节涎腺肿瘤",
+    "page": 235,
+    "parent": "第十四章头颈部肿瘤"
+  },
+  {
+    "type": "section",
+    "title": "第七节颈部肿块",
+    "page": 241,
+    "parent": "第十四章头颈部肿瘤"
+  },
+  {
+    "type": "chapter",
+    "title": "第十五章胸部肿瘤",
+    "page": 249
+  },
+  {
+    "type": "section",
+    "title": "第一节肺癌",
+    "page": 249,
+    "parent": "第十五章胸部肿瘤"
+  },
+  {
+    "type": "section",
+    "title": "第二节食管癌和食管胃结合部癌",
+    "page": 256,
+    "parent": "第十五章胸部肿瘤"
+  },
+  {
+    "type": "section",
+    "title": "第三节乳腺癌",
+    "page": 266,
+    "parent": "第十五章胸部肿瘤"
+  },
+  {
+    "type": "section",
+    "title": "第四节纵隔肿瘤",
+    "page": 274,
+    "parent": "第十五章胸部肿瘤"
+  },
+  {
+    "type": "chapter",
+    "title": "第十六章腹腔肿瘤",
+    "page": 279
+  },
+  {
+    "type": "section",
+    "title": "第一节胃癌",
+    "page": 279,
+    "parent": "第十六章腹腔肿瘤"
+  },
+  {
+    "type": "section",
+    "title": "第二节原发性肝癌",
+    "page": 288,
+    "parent": "第十六章腹腔肿瘤"
+  },
+  {
+    "type": "section",
+    "title": "第三节结直肠癌",
+    "page": 299,
+    "parent": "第十六章腹腔肿瘤"
+  },
+  {
+    "type": "section",
+    "title": "第四节胰腺癌及壶腹周围癌",
+    "page": 310,
+    "parent": "第十六章腹腔肿瘤"
+  },
+  {
+    "type": "section",
+    "title": "第五节腹部肿块",
+    "page": 317,
+    "parent": "第十六章腹腔肿瘤"
+  },
+  {
+    "type": "chapter",
+    "title": "第十七章泌尿及男性生殖系统肿瘤",
+    "page": 325
+  },
+  {
+    "type": "section",
+    "title": "第一节肾上腺肿瘤",
+    "page": 325,
+    "parent": "第十七章泌尿及男性生殖系统肿瘤"
+  },
+  {
+    "type": "section",
+    "title": "第二节肾细胞癌",
+    "page": 327,
+    "parent": "第十七章泌尿及男性生殖系统肿瘤"
+  },
+  {
+    "type": "section",
+    "title": "第三节膀胱癌",
+    "page": 333,
+    "parent": "第十七章泌尿及男性生殖系统肿瘤"
+  },
+  {
+    "type": "section",
+    "title": "第四节前列腺癌",
+    "page": 336,
+    "parent": "第十七章泌尿及男性生殖系统肿瘤"
+  },
+  {
+    "type": "section",
+    "title": "第五节睾丸生殖细胞肿瘤",
+    "page": 341,
+    "parent": "第十七章泌尿及男性生殖系统肿瘤"
+  },
+  {
+    "type": "section",
+    "title": "第六节阴茎癌",
+    "page": 345,
+    "parent": "第十七章泌尿及男性生殖系统肿瘤"
+  },
+  {
+    "type": "chapter",
+    "title": "第十八章妇科肿瘤",
+    "page": 351
+  },
+  {
+    "type": "section",
+    "title": "第一节宫颈癌",
+    "page": 351,
+    "parent": "第十八章妇科肿瘤"
+  },
+  {
+    "type": "section",
+    "title": "第二节子宫内膜癌",
+    "page": 359,
+    "parent": "第十八章妇科肿瘤"
+  },
+  {
+    "type": "section",
+    "title": "第三节卵巢恶性肿瘤",
+    "page": 362,
+    "parent": "第十八章妇科肿瘤"
+  },
+  {
+    "type": "section",
+    "title": "第四节妊娠滋养细胞疾病",
+    "page": 372,
+    "parent": "第十八章妇科肿瘤"
+  },
+  {
+    "type": "section",
+    "title": "第五节外阴癌",
+    "page": 379,
+    "parent": "第十八章妇科肿瘤"
+  },
+  {
+    "type": "chapter",
+    "title": "第十九章淋巴造血系统肿瘤",
+    "page": 386
+  },
+  {
+    "type": "section",
+    "title": "第一节恶性淋巴瘤",
+    "page": 386,
+    "parent": "第十九章淋巴造血系统肿瘤"
+  },
+  {
+    "type": "section",
+    "title": "第二节白血病",
+    "page": 405,
+    "parent": "第十九章淋巴造血系统肿瘤"
+  },
+  {
+    "type": "section",
+    "title": "第三节多发性骨髓瘤",
+    "page": 418,
+    "parent": "第十九章淋巴造血系统肿瘤"
+  },
+  {
+    "type": "chapter",
+    "title": "第二十章皮肤软组织及骨肿瘤",
+    "page": 431
+  },
+  {
+    "type": "section",
+    "title": "第一节皮肤癌",
+    "page": 431,
+    "parent": "第二十章皮肤软组织及骨肿瘤"
+  },
+  {
+    "type": "section",
+    "title": "第二节皮肤黑色素瘤",
+    "page": 435,
+    "parent": "第二十章皮肤软组织及骨肿瘤"
+  },
+  {
+    "type": "section",
+    "title": "第三节软组织肉瘤",
+    "page": 439,
+    "parent": "第二十章皮肤软组织及骨肿瘤"
+  },
+  {
+    "type": "section",
+    "title": "第四节骨肉瘤",
+    "page": 446,
+    "parent": "第二十章皮肤软组织及骨肿瘤"
+  },
+  {
+    "type": "section",
+    "title": "第五节软骨肉瘤",
+    "page": 452,
+    "parent": "第二十章皮肤软组织及骨肿瘤"
+  },
+  {
+    "type": "section",
+    "title": "第六节尤因肉瘤",
+    "page": 454,
+    "parent": "第二十章皮肤软组织及骨肿瘤"
+  },
+  {
+    "type": "chapter",
+    "title": "第二十一章儿童实体肿瘤",
+    "page": 459
+  },
+  {
+    "type": "section",
+    "title": "第一节儿童肿瘤的特点",
+    "page": 459,
+    "parent": "第二十一章儿童实体肿瘤"
+  },
+  {
+    "type": "section",
+    "title": "第二节肾母细胞瘤",
+    "page": 460,
+    "parent": "第二十一章儿童实体肿瘤"
+  },
+  {
+    "type": "section",
+    "title": "第三节神经母细胞瘤",
+    "page": 463,
+    "parent": "第二十一章儿童实体肿瘤"
+  },
+  {
+    "type": "section",
+    "title": "第四节视网膜母细胞瘤",
+    "page": 466,
+    "parent": "第二十一章儿童实体肿瘤"
+  },
+  {
+    "type": "section",
+    "title": "第五节儿童颅外生殖细胞肿瘤",
+    "page": 468,
+    "parent": "第二十一章儿童实体肿瘤"
+  }
+]

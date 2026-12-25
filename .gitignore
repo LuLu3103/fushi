@@ -1,0 +1,26 @@
+# 依赖与构建产物
+node_modules/
+.next/
+out/
+coverage/
+playwright-report/
+test-results/
+
+# 本地密钥与环境（只提交 .env.example）
+.env
+.env.local
+.env.*.local
+
+# 原始教材、派生正文与拆分 PDF 含有版权内容，绝不进入公开仓库
+教材/
+!教材/.gitkeep
+
+# 本地临时产物
+_tools/
+_cache/
+_headings.txt
+_heading-analysis.txt
+_outline.txt
+*.log
+.DS_Store
+Thumbs.db

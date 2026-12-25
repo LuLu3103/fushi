@@ -1,0 +1,198 @@
+{
+  "version": 1,
+  "description": "临床肿瘤学复试英语口语初始题库（自编，人工复核后使用）",
+  "items": [
+    {
+      "id": "self-01",
+      "category": "自我介绍",
+      "question": "Please introduce yourself briefly.",
+      "question_zh": "请简要介绍你自己。",
+      "prompts": ["education background", "a defining experience", "why oncology", "future direction"],
+      "reference_answer": "Good morning, and thank you for this opportunity. My name is [your name], and I am a final-year clinical medicine student at [your university]. My training has given me a broad foundation in the basic sciences and clinical medicine, and I have become especially interested in how we translate new evidence into better care for patients with cancer.\n\nA defining experience for me was my clinical rotation in oncology. I saw that careful history-taking, clear communication, and team discussion could shape a patient's treatment and trust. I also learned how quickly the field is advancing, which made me want to understand the evidence behind each decision. I am organized, willing to ask questions, and calm when facing unfamiliar problems. I hope to become a clinician who combines solid clinical skills with thoughtful research, and I am eager to learn from the faculty and my future classmates. Thank you."
+    },
+    {
+      "id": "self-02",
+      "category": "自我介绍",
+      "question": "What study habit have you developed as a medical student, and how has it helped you?",
+      "question_zh": "作为医学生，你养成了哪个学习习惯？它对你有哪些帮助？",
+      "prompts": ["daily review", "active recall", "learning from mistakes", "consistency"],
+      "reference_answer": "One habit I have gradually developed is a short daily review. After each day of classes or clinical duties, I spend about twenty minutes writing down three things: a concept I did not fully understand, a patient problem that made me think, and one question to look up. I then try to answer the question before the next day.\n\nThis habit has helped me in two ways. First, it turns passive reading into active recall, so I can notice gaps in my knowledge instead of memorizing facts only before an exam. Second, it keeps my learning connected to real patients. For example, after a discussion about a patient with a suspicious lung lesion, I reviewed the diagnostic pathway and the key questions to ask before treatment planning. I am still learning to be more consistent, especially during busy weeks, but this habit has made my study more focused and has taught me to take small, steady steps."
+    },
+    {
+      "id": "self-03",
+      "category": "自我介绍",
+      "question": "Which personal quality do you think matters most in an oncologist, and how do you see it in yourself?",
+      "question_zh": "你认为哪种个人品质对肿瘤科医生最重要？你身上是如何体现这一点的？",
+      "prompts": ["patient listening", "emotional steadiness", "respect for patients", "a personal example"],
+      "reference_answer": "I believe the ability to listen carefully to patients is one of the most important qualities in an oncologist, and it is something I try to practice. Cancer care involves uncertainty, fear, and decisions that affect a patient's whole life. If I listen carefully, I can understand what the patient already knows, what matters most to them, and what they are really asking.\n\nDuring my clinical rotation, I remember a patient who asked the same question several times before a procedure. At first, I wondered why the answer was not enough. Later, I realized that the patient was not asking for more facts; they needed to feel heard and prepared. I learned to slow down, check what they understood, and ask whether their concern had been addressed. I am naturally fairly patient, but I am also still learning to listen without rushing to give advice. I think this quality will help me build trust and make better decisions with patients and colleagues."
+    },
+    {
+      "id": "self-04",
+      "category": "自我介绍",
+      "question": "What do you enjoy doing outside medicine, and how has it helped you?",
+      "question_zh": "医学之外，你喜欢做什么？这对你有什么帮助？",
+      "prompts": ["a hobby", "a regular routine", "stress relief", "health and mood"],
+      "reference_answer": "Outside medicine, I enjoy jogging in the park, usually three times a week. I started it in my first year because I spent too much time sitting at my desk, and I have kept it as a regular routine since then. I do not run fast; the main point for me is to move, breathe, and clear my head.\n\nThis hobby has helped me in a few ways. It gives me a healthy way to release stress after a long day. It also teaches me to pace myself. When I feel tired, I focus on the next small goal instead of the whole distance, and that mindset helps when I face a heavy week of study. Running also reminds me how closely physical health and mood are connected, which I think is important for a doctor to understand. I hope to keep some time for exercise even when life becomes busier."
+    },
+    {
+      "id": "self-05",
+      "category": "自我介绍",
+      "question": "Describe a challenge you faced during your medical training and what you learned from it.",
+      "question_zh": "请描述你在医学学习过程中遇到的一个挑战，以及你从中学到了什么。",
+      "prompts": ["the challenge", "my first reaction", "feedback and practice", "what I learned"],
+      "reference_answer": "One challenge I faced was learning to present a patient's case clearly during my first oncology rotation. I had studied the pathology of cancer, but when I was asked to summarize a patient's history, examination, and test results, I listed every detail and lost sight of the main problem. I felt nervous and embarrassed.\n\nAfterward, I asked a senior doctor for feedback. She suggested that I prepare a short problem list before the presentation and separate confirmed facts from questions that still needed to be answered. I also observed how experienced doctors summarized cases and checked whether the team agreed. I then practiced with my classmates and asked for feedback again. I still get nervous before presenting, but I have learned to prepare in a structured way and to accept that being corrected is part of training. This experience taught me that clear clinical reasoning is a skill built through practice, not something that appears automatically."
+    },
+    {
+      "id": "self-06",
+      "category": "自我介绍",
+      "question": "How would you describe your role in a team?",
+      "question_zh": "你如何描述自己在团队中的角色？",
+      "prompts": ["my team role", "listening to others", "taking responsibility", "a group example"],
+      "reference_answer": "I usually take the role of an organizer who also tries to make sure quieter members are heard. In group work, I like to set a simple timetable, clarify what each person is responsible for, and check whether we have shared expectations. I am comfortable taking notes and bringing the discussion back to the main question when it drifts.\n\nFor example, in a case discussion during my studies, our group had different opinions about the next step in diagnosis and treatment. I suggested that we list each option with its evidence, benefits, and limitations, and then divide the tasks. This helped us move from arguing to working together. I also try to admit when I do not know something and ask for help rather than pretend to know. At the same time, I am learning not to take over everything; a good team member should also know when to step back and let others lead."
+    },
+    {
+      "id": "res-01",
+      "category": "科研经历",
+      "question": "Could you tell me about a research experience you have had so far?",
+      "question_zh": "能谈谈你目前的一项科研经历吗？",
+      "prompts": ["research question", "my role", "methods and challenges", "what I learned"],
+      "reference_answer": "My main research experience so far has been a small undergraduate training project on [your research topic]. Our team was interested in a gap we noticed in the literature, and we worked with a faculty mentor to narrow it down. My role was to review the relevant literature, summarize the methods, and help organize the data we planned to collect.\n\nI learned that a clear research question is only the beginning. We had to think about how to define the variables, how many cases we could reasonably include, and what the results could actually tell us. At one point, our original plan was too broad, so we narrowed the scope after discussing its feasibility. I was responsible for keeping the literature notes and meeting records, which taught me the value of careful documentation. I did not have a major finding, but the experience showed me how much patience and honesty research requires. I would like to build on this foundation during my postgraduate training."
+    },
+    {
+      "id": "res-02",
+      "category": "科研经历",
+      "question": "How do you approach reading a scientific paper?",
+      "question_zh": "你通常如何阅读一篇科研论文？",
+      "prompts": ["research question and design", "study population", "results and limitations", "take-home message"],
+      "reference_answer": "When I read a paper, I first read the title and abstract to decide whether it is relevant, but I do not treat the abstract as the whole story. I then look for the research question and study design. I want to know who was studied, how the comparison was made, what the main endpoint was, and whether the sample was large enough to support the conclusion.\n\nNext, I examine the main tables and figures and read the results section alongside the methods. I pay attention to confidence intervals, adverse events, and the difference between statistical and clinical significance. I also ask what the authors did not or could not control, and whether the patients in the study are similar to those I see in the clinic. Finally, I write two or three sentences in my own words: the main finding, its limits, and how it might change practice. This habit helps me discuss papers in journal club and shows me where my knowledge is still weak."
+    },
+    {
+      "id": "res-03",
+      "category": "科研经历",
+      "question": "Tell me about a time when an experiment or project did not go as planned. How did you handle it?",
+      "question_zh": "请讲一次实验或项目进展不顺利的经历。你是如何应对的？",
+      "prompts": ["what went wrong", "my first reaction", "finding the cause", "lessons for the future"],
+      "reference_answer": "During an early laboratory training project, one of my experiments gave different results from what I expected. I first repeated the same steps, hoping it was just a random error. When the problem remained, I felt frustrated, but I knew that changing several things at once would only create more confusion.\n\nI went back to my notebook and checked each step with my teacher and a more experienced student. We found that the likely problem was a small difference in how I had carried out one step, so I wrote a clearer checklist and repeated the experiment. Even then, I was careful not to describe the result as a success before the data supported it. The experience taught me that a failed experiment is not wasted time if it helps me find a specific question to test. Since then, I keep more detailed records, label my samples carefully, and ask for help early. I believe these habits will make my future research more reliable."
+    },
+    {
+      "id": "res-04",
+      "category": "科研经历",
+      "question": "What interests you about precision oncology, and what challenge do you see?",
+      "question_zh": "精准肿瘤学有哪些地方吸引你？你认为它面临什么挑战？",
+      "prompts": ["matching treatment to biology", "biomarkers", "tumor heterogeneity", "access and evidence"],
+      "reference_answer": "I am attracted to precision oncology because it looks more closely at the biology behind each patient's cancer. Two patients may have tumors in the same organ, yet their cancers can behave differently and respond differently to treatment. I find it rewarding to think about how biomarkers, pathological findings, imaging, and clinical information can be combined to choose a more suitable treatment and to avoid unnecessary toxicity.\n\nHowever, I also see important challenges. A biomarker may be absent or hard to obtain, and it may not fully predict response. Tumors change over time, so a single test cannot tell the whole story. New targeted therapies can also be expensive, which raises questions about fair access. I think clinicians need to read the evidence carefully and discuss benefits and limits with patients instead of presenting precision medicine as a magic bullet. What excites me most is that it connects basic science with careful clinical judgment. I hope to develop both skills."
+    },
+    {
+      "id": "res-05",
+      "category": "科研经历",
+      "question": "Why are you interested in cancer immunotherapy?",
+      "question_zh": "你为什么对肿瘤免疫治疗感兴趣？",
+      "prompts": ["the immune response", "durable responses", "immune-related adverse events", "patient selection"],
+      "reference_answer": "I am interested in cancer immunotherapy because it approaches cancer through the body's own immune system. It is encouraging that some patients have responses that last even after treatment stops, and that research has shown how much the tumor environment matters. I find the idea of turning the immune response against cancer intellectually exciting, but I am also aware that it does not work for everyone.\n\nWhat I find especially important is safety. Immunotherapies can cause immune-related adverse events in almost any organ, so early recognition and close monitoring are essential. Response patterns can also differ from traditional chemotherapy, which makes patient selection and follow-up more complicated. I would like to understand the science behind these treatments well enough to explain them clearly to patients and to recognize both benefits and risks. I do not see immunotherapy as a replacement for surgery, radiation therapy, or other treatments; I see it as part of a team-based plan."
+    },
+    {
+      "id": "res-06",
+      "category": "科研经历",
+      "question": "How would you turn a clinical observation into a research question?",
+      "question_zh": "你会如何把临床观察转化为科研问题？",
+      "prompts": ["a clinical observation", "a focused question", "PICO", "literature gap", "feasibility and ethics"],
+      "reference_answer": "I would start with a specific observation from the clinic. For example, after my rotation I might notice that patients with similar cancers seem to respond differently to the same treatment. Instead of immediately calling it a research idea, I would write down the population, the exposure or treatment, and the outcome I am comparing. Then I would turn it into a focused question using a simple PICO framework: which patients, what intervention or exposure, what comparison, and what outcome?\n\nNext, I would search the literature to see whether the question has already been answered and what gaps remain. I would discuss it with my supervisor and consider whether we can collect reliable data, how long it may take, and what ethical approval is needed. A small retrospective study may be a reasonable start, but it must not be driven only by convenience. I would also think about how the findings could help patients. For me, the goal is not to produce a paper quickly, but to ask a question that is clear, useful, and honest."
+    },
+    {
+      "id": "why-01",
+      "category": "为什么学肿瘤",
+      "question": "Why did you choose clinical oncology?",
+      "question_zh": "你为什么选择临床肿瘤学？",
+      "prompts": ["a clinical experience", "science and human care", "the multidisciplinary team", "my sense of purpose"],
+      "reference_answer": "I chose clinical oncology because it brings together the science I enjoy and the human care that first drew me to medicine. During my oncology rotation, I was impressed by how every treatment decision depended on pathology, imaging, staging, the patient's health, and the patient's own goals. Choosing the right option was not simply a matter of following a guideline; it required careful discussion among different specialists.\n\nI was also moved by the patients. A cancer diagnosis often makes people rethink what matters most. Helping a patient face that moment with accurate information, realistic hope, and respect takes both knowledge and compassion. I found that I wanted to be part of that process, not only to prolong life but also to protect its quality.\n\nI know that oncology can be demanding. Some days may bring little good news, and uncertainty is always present. Still, I believe the field offers a meaningful way to use my skills, and I want to keep learning so that I can make a real difference, even in small ways."
+    },
+    {
+      "id": "why-02",
+      "category": "为什么学肿瘤",
+      "question": "What do you think is one of the biggest challenges in oncology today, and how does it motivate you?",
+      "question_zh": "你认为当今肿瘤学面临的重大挑战之一是什么？它如何激励你？",
+      "prompts": ["tumor heterogeneity", "treatment resistance", "equal access", "my future role"],
+      "reference_answer": "I think one of the biggest challenges in oncology is that cancers that look similar can behave very differently, and resistance to treatment is common. A treatment that works well for one patient may cause severe side effects in another without bringing much benefit. As our therapeutic options grow, it becomes harder, not easier, to choose wisely and to interpret new evidence.\n\nThere is also the global challenge of unequal access. Accurate diagnosis, radiation therapy, effective drugs, and supportive care are not equally available everywhere, and patients may be diagnosed at a later stage. This is not only a scientific problem; it is also a matter of health systems and fairness.\n\nThese challenges motivate me rather than discourage me. They show me why a good oncologist needs to be a careful reader of evidence, a good communicator, and someone who understands the patient's real situation. I cannot solve these problems alone, but I hope to contribute by being rigorous in my own work and by making sure the patients in front of me receive care that is both evidence-based and practical."
+    },
+    {
+      "id": "why-03",
+      "category": "为什么学肿瘤",
+      "question": "What does a good doctor-patient relationship mean to you in oncology?",
+      "question_zh": "在肿瘤诊疗中，良好的医患关系对你意味着什么？",
+      "prompts": ["trust", "honest communication", "shared decision-making", "continuity of care"],
+      "reference_answer": "For me, a good doctor-patient relationship starts with trust, and trust is built through honesty and consistency. Patients with cancer often feel that they have lost control over their lives. A doctor cannot promise a cure or take away all uncertainty, but can explain what is known, what is not known, and what the next step will be in clear language. Listening to the patient's concerns and values is part of that explanation.\n\nI also think shared decision-making is important, but it should not mean simply handing the patient a list of choices. The doctor has a duty to explain the evidence and make a recommendation, while the patient's goals and circumstances shape the final plan. When a family is involved, I would ask the patient what information they want shared and with whom.\n\nContinuity matters too. Even when curative treatment is no longer possible, the relationship should not end. Good care means staying present, managing symptoms, and helping the patient live as well as possible."
+    },
+    {
+      "id": "why-04",
+      "category": "为什么学肿瘤",
+      "question": "How would you explain a cancer diagnosis to an anxious patient?",
+      "question_zh": "你会如何向一位焦虑的患者说明癌症诊断？",
+      "prompts": ["check prior understanding", "plain language", "pause and check", "agree on next steps"],
+      "reference_answer": "First, I would find a quiet place and make sure the patient has someone they trust with them, if they wish. I would ask what they already know and what they are most worried about, because that helps me understand how much to explain at once. Then I would use plain language and avoid frightening terms without explanation. For example, I might explain that the tests show a growth called cancer, that it is serious, and that we need to plan treatment carefully. I would pause to check whether the patient has understood and invite questions.\n\nI would not promise a cure or give a false timeline. I would explain that the next step is to complete the tests needed to understand the extent of the disease and then discuss options with the team. I would write down the main points and offer a follow-up appointment, because anxious patients often cannot absorb everything at once. Throughout, I would acknowledge their emotion and show that I will not leave them alone in the process."
+    },
+    {
+      "id": "why-05",
+      "category": "为什么学肿瘤",
+      "question": "How would you care for a patient with advanced cancer when cure is no longer the main goal?",
+      "question_zh": "当治愈不再是主要目标时，你会如何照护一位晚期癌症患者？",
+      "prompts": ["symptom control", "quality of life", "advance care planning", "support for the family"],
+      "reference_answer": "When cure is no longer the main goal, I would shift the focus to what matters most to the patient: comfort, function, dignity, and time with the people they love. I would first ask about troublesome symptoms such as pain, breathlessness, nausea, fatigue, and sleep problems, and work with the team to control them. I would also ask about the patient's understanding and expectations, because some may still wish to try treatment, while others may want to stop. Both choices deserve respect.\n\nI would introduce palliative care early, not as a sign that we are giving up, but as an extra layer of support alongside any appropriate anticancer treatment. I would discuss advance care planning gently, including who can make decisions if the patient loses decision-making capacity. I would also check how the family is coping and explain what they can do at home.\n\nFinally, I would make sure the patient knows they can still contact us and that my care will continue. For me, excellent cancer care includes a dignified end of life."
+    },
+    {
+      "id": "why-06",
+      "category": "为什么学肿瘤",
+      "question": "Some people say oncology is too depressing. How would you respond?",
+      "question_zh": "有人说肿瘤科太令人压抑。你会如何回应？",
+      "prompts": ["acknowledge the difficulty", "moments of meaning", "emotional boundaries", "self-care"],
+      "reference_answer": "I would agree that oncology can be emotionally heavy. Doctors regularly face uncertainty, suffering, and loss, and it would be dishonest to pretend otherwise. I would not tell someone who feels this way that they simply need to be more positive.\n\nAt the same time, I would say that oncology is not only about death. Many patients are cured or live for years with good quality of life. Even when cure is not possible, symptom relief, honest communication, and careful support can make a real difference to a patient and their family. Those moments give the work meaning.\n\nI would also emphasize that doctors need sustainable ways to manage stress. I try to protect time for exercise, sleep, and people close to me, and I know that I should talk to a senior colleague when a case stays with me. Feeling sad sometimes does not mean I am unsuitable for the field; it means I need to care for myself while I care for others. I would rather enter oncology with this realistic view than with a romantic one."
+    },
+    {
+      "id": "plan-01",
+      "category": "读研规划",
+      "question": "What are your plans for postgraduate study?",
+      "question_zh": "你对研究生阶段的学习有什么规划？",
+      "prompts": ["first-year foundation", "clinical training", "research skills", "long-term development"],
+      "reference_answer": "During the first year, I plan to build a stronger foundation in basic oncology, pathology, and clinical reasoning. I will review the core subjects methodically and make time to read the major guidelines rather than relying only on lecture notes. I also hope to improve my ability to read and summarize English papers, so that I can join journal clubs with more confidence.\n\nIn the following years, I want to take full advantage of clinical rotations. I will pay attention to history-taking, staging, treatment planning, and communication with patients and families. I will also work on a focused research project, beginning with a careful literature review and a feasible question. I plan to meet my supervisor regularly, keep clear records, and learn from every case that does not go as expected.\n\nAt the same time, I want to become a reliable member of the ward team. I will ask questions when I am unsure, report problems early, and respect the limits of my role. My long-term goal is not just to pass examinations or finish a thesis, but to become a clinician who can think independently and continue learning throughout my career."
+    },
+    {
+      "id": "plan-02",
+      "category": "读研规划",
+      "question": "How will you balance clinical work and research during your master's program?",
+      "question_zh": "读研期间，你将如何平衡临床工作与科研？",
+      "prompts": ["weekly planning", "protected time", "clinical questions", "communication and support"],
+      "reference_answer": "I know that balance will not be something I achieve once and then forget; it will require planning every week. At the start of each week, I would list my clinical duties and the next steps of my research, then decide what must be done first. Patient care always comes first, but I would protect a few fixed blocks for reading, data checking, or writing, even if they are short. Regular small sessions are more realistic for me than waiting for a perfectly free day.\n\nI would also try to choose a research question close to my clinical work, so that each side can inform the other. For example, a question that arises on the ward can guide what I read, and what I read can make me more careful in clinic. I would keep my supervisor informed when deadlines and rotations clash, rather than silently falling behind. I would also ask senior colleagues and research group members for help when needed.\n\nFinally, I would leave some space for sleep and exercise. A tired doctor makes poor decisions and a tired researcher cannot think clearly. For me, balance means being honest about my limits and keeping my commitments realistic."
+    },
+    {
+      "id": "plan-03",
+      "category": "读研规划",
+      "question": "How do you plan to improve your medical English for reading and presenting oncology research?",
+      "question_zh": "你打算如何提高医学英语能力，以阅读和汇报肿瘤学研究？",
+      "prompts": ["regular reading", "summarizing papers", "journal club", "speaking practice"],
+      "reference_answer": "I plan to improve my medical English through regular, focused practice rather than occasional study before an exam. For reading, I would choose one or two papers each week related to my research or a current ward case. I would first read the abstract and main results, then summarize the question, design, and limitations in a short paragraph. When I meet an unfamiliar term, I would add it to a personal list and review it later.\n\nFor listening and speaking, I would use journal clubs and case presentations as chances to practice. I would prepare a short outline, check the key terms, and ask for feedback from a senior or classmate. I also plan to listen to conference talks on oncology when they are available and practice summarizing them in my own words. I would not aim to memorize long sentences; I want to become fluent at explaining ideas clearly and answering questions. I know this will take time, so I will keep a simple log of what I read and what I can now explain better."
+    },
+    {
+      "id": "plan-04",
+      "category": "读研规划",
+      "question": "How do you handle pressure and setbacks?",
+      "question_zh": "你如何应对压力和挫折？",
+      "prompts": ["warning signs", "breaking tasks down", "seeking support", "recovery and reflection"],
+      "reference_answer": "Under pressure, I try to notice the early signs: I sleep less, reread the same page, or feel reluctant to ask questions. When that happens, I stop for a few minutes and write down what is urgent, what can wait, and what I am worried about. Breaking a large task into smaller steps usually makes it feel manageable. I also remind myself that being careful is different from being perfect, and that asking for help is part of professional responsibility.\n\nFor more serious setbacks, I allow myself some time to feel disappointed before I look at what happened. I would ask a trusted teacher or senior colleague for feedback and separate things I can change from things I cannot. Outside study and clinical duties, I keep in touch with friends and family regularly and make time for exercise. If stress began to affect my sleep, mood, or patient care, I would talk to someone I trust and seek professional support.\n\nI am still learning to handle pressure, but I no longer think a good doctor should simply endure everything alone."
+    },
+    {
+      "id": "plan-05",
+      "category": "读研规划",
+      "question": "What is your career goal after graduation?",
+      "question_zh": "研究生毕业后，你的职业目标是什么？",
+      "prompts": ["clinical oncologist", "evidence-based care", "research and teaching", "service to patients"],
+      "reference_answer": "After graduation, I hope to work as a clinical oncologist in a teaching hospital and continue to develop in three areas: clinical care, research, and teaching. My first priority is to become a safe and thoughtful clinician. That means knowing when to act, when to wait, and when to ask for help, and being able to explain complicated choices to patients in language they can use.\n\nI also hope to stay involved in research, not because every clinician must publish, but because good questions come from everyday practice. I would like to contribute to small, well-designed studies and learn to work with colleagues from different specialties. Teaching is important to me as well; explaining a concept to a junior student often reveals what I do not truly understand.\n\nI am open to different care settings and to how my interests develop during training, but the kind of doctor I want to become is already clear: someone who is evidence-based, honest, compassionate, and willing to keep learning. I would also value a sustainable career that allows me to serve patients for many years."
+    },
+    {
+      "id": "plan-06",
+      "category": "读研规划",
+      "question": "How would you choose a subspecialty within oncology?",
+      "question_zh": "你会如何选择肿瘤学内部的亚专业方向？",
+      "prompts": ["clinical exposure", "mentor conversations", "personal fit", "patient needs", "an open mind"],
+      "reference_answer": "I plan to keep an open mind until I have had broader clinical exposure. During rotations, I will pay attention to which problems hold my interest and where I feel I can grow. I am curious about several areas, but I do not want to decide simply because a field is popular or because it seems easier. I would ask mentors about the daily work and its challenges, not just its exciting parts.\n\nI would also consider my own strengths. A subspecialty should fit not only my interest but also my patience, communication style, and willingness to learn its particular procedures. I would look at the needs of the patients I will serve and the clinical support available, because I want my training to be useful in a real care setting.\n\nFinally, I would discuss the choice with my supervisor and senior colleagues, and I would be willing to change my mind as I learn more. Choosing a subspecialty is important, but I think it is wiser to choose after exposure and reflection rather than before them."
+    }
+  ]
+}
