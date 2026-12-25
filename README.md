@@ -1,4 +1,4 @@
-# 医研手记 · 临床肿瘤学复试备考
+# 复试备考系统 · 临床肿瘤学复试备考
 
 > 把《临床肿瘤学》教材精读、英文文献打卡、复试英语口语与模拟面试，收进一个每天能闭环的个人备考工作台。
 
@@ -220,7 +220,7 @@ npm run build
    git init
    git add .
    git status
-   git commit -m "Initial commit: 医研手记 · 临床肿瘤学复试备考"
+   git commit -m "Initial commit: 复试备考系统 · 临床肿瘤学复试备考"
    ```
 
    在 GitHub 创建空仓库（建议 Private），按 GitHub 给出的地址添加 remote 后推送，例如 `git remote add origin <你的仓库地址>`、`git push -u origin main`。分支名以你的本地仓库和 GitHub 默认分支为准。

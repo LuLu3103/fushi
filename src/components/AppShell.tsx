@@ -21,6 +21,7 @@ import {
   type LucideIcon,
 } from "lucide-react";
 import { createClient } from "@/lib/supabase/client";
+import { BrandMark } from "./BrandMark";
 import ToastHost, { notifyToast } from "./ToastHost";
 
 type NavItem = { label: string; href: string; icon: LucideIcon };
@@ -127,11 +128,9 @@ export default function AppShell({ userEmail, children }: { userEmail: string; c
       {drawerOpen ? <button type="button" className="sidebar-scrim" aria-label="关闭导航" onClick={() => setDrawerOpen(false)} /> : null}
       <aside className={`app-sidebar ${drawerOpen ? "open" : ""}`} aria-label="主导航">
         <div className="sidebar-brand">
-          <div className="brand-mark" aria-hidden="true">
-            研
-          </div>
+          <BrandMark />
           <div>
-            <p className="brand-title">医研手记</p>
+            <p className="brand-title">复试备考系统</p>
             <p className="brand-subtitle">ONCOLOGY · STUDY NOTES</p>
           </div>
         </div>
@@ -176,10 +175,8 @@ export default function AppShell({ userEmail, children }: { userEmail: string; c
       <div className="app-main">
         <header className="mobile-top">
           <Link href="/dashboard" className="mobile-top-brand">
-            <span className="brand-mark" aria-hidden="true">
-              研
-            </span>
-            医研手记
+            <BrandMark />
+            复试备考系统
           </Link>
           <button type="button" className="icon-btn" onClick={() => setDrawerOpen(true)} aria-label="打开导航菜单" aria-expanded={drawerOpen}>
             <Menu size={18} />

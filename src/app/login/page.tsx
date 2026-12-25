@@ -1,4 +1,5 @@
 import type { Metadata } from "next";
+import { BrandMark } from "@/components/BrandMark";
 import LoginForm from "./LoginForm";
 import { readyPublicSupabaseEnv } from "@/lib/supabase/env";
 
@@ -22,11 +23,9 @@ export default async function LoginPage({
 
       <section className="login-story">
         <div className="login-brand">
-          <span className="brand-mark" aria-hidden="true">
-            研
-          </span>
+          <BrandMark />
           <div>
-            <p className="brand-title">医研手记</p>
+            <p className="brand-title">复试备考系统</p>
             <p className="brand-subtitle">ONCOLOGY · STUDY NOTES</p>
           </div>
         </div>

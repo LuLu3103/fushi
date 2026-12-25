@@ -5,11 +5,11 @@ import "./globals.css";
 
 export const metadata: Metadata = {
   title: {
-    default: "医研手记 · 临床肿瘤学复试备考",
-    template: "%s · 医研手记",
+    default: "复试备考系统",
+    template: "%s · 复试备考系统",
   },
   description: "围绕《临床肿瘤学》的复试备考系统：教材精读、文献打卡、英语口语与模拟面试，把每天的复习收进一个入口。",
-  applicationName: "医研手记",
+  applicationName: "复试备考系统",
   robots: { index: false, follow: false },
 };
 
