@@ -1,0 +1,71 @@
+# 真实 Supabase + 前端验收报告
+
+- 验收日期：2026-12-26（Asia/Shanghai）
+- 结论：数据层与 8 项关键前端流程均通过；验收中发现并修复 1 个云端 `review_flashcard` 函数 bug，用户已将其应用到云端并复测通过。真实 DeepSeek 未验证（本次使用 AI mock）。
+- 未执行 push、部署，未使用 DB URL 或 service key 执行 DDL。
+
+## 验收环境
+
+- 本地：Windows，Node v26.15.1，Next.js 15.5.31；`npm run build` 后用两个 `next start` 进程分别监听 `127.0.0.1:3137`（子进程环境 `AI_MOCK_RESPONSES=true`）与 `127.0.0.1:3138`（`AI_MOCK_RESPONSES=false`，仅用于设置页验收），未改 `.env.local`。
+- 云端：真实 Supabase study-project；服务端使用 `.env.local` 的 URL、publishable key、service role key。RLS 验证用 publishable key 的匿名/登录客户端；临时用户创建、计数核对和删除用 service key。
+- 浏览器：系统 Chrome 159.0.8154.108（headless），`playwright-core` 仅临时安装在 `_qa_tmp`，验收后已删除。
+- 验收数据：`202612260001_init.sql` 与 `202612260002_fix_review_flashcard.sql` 均已应用到云端；教材、题库和私有 PDF 使用既有导入数据。
+
+## B. 数据层验收（真实 Supabase）
+
+最终一轮：**91 项断言通过、0 失败**。首轮 83 通过 / 8 失败，8 个失败全部由下述 `review_flashcard` bug 引起；修复并应用云端迁移后复测 91/91 通过。
+
+- **登录与内容计数**：用 service key 创建 `qa-…@example.org` 临时用户（随机密码、`email_confirm:true`，密码不落盘、不输出），再用 publishable key 的匿名客户端 `signInWithPassword` 登录成功。登录用户读取：`textbook_parts=2`、`textbook_chapters=21`、`textbook_sections=89`、`textbook_cards=1560`、`speaking_questions=24`、`interview_questions=40`；`search_textbook_cards('肿瘤标志物')` 返回 36 条。
+- **RLS（匿名）**：匿名客户端对 4 张内容表与 9 张用户表均被拒绝（`42501 permission denied`）；匿名插入/更新文献记录、调用 `search_textbook_cards` 与 `review_flashcard` 均失败。
+- **RLS（跨用户）**：第二个临时用户读取 9 张用户表均 0 行；无法更新/删除用户 A 的 `expressions` 行（影响 0 行，原文未变）；对用户 A 的闪卡调用 `review_flashcard` 被拒绝（“这张闪卡不存在或尚未加入”）。
+- **文献触发器**：
+  - 今天普通记录（无 `is_makeup`、无备注）插入成功；
+  - 过去日期无 `is_makeup` 被拒绝：`补记过去日期请使用补卡，并填写一句备注`；
+  - `is_makeup=true` 但无备注 / 仅空白备注被拒绝：`补卡必须填写一句备注`；
+  - 昨天 `is_makeup=true` + 备注成功（备注被 trim）；
+  - 同月第 2 次补卡成功；第 3 次被拒绝：`每月最多补卡 2 次，该月次数已用完`；
+  - 未来日期被拒绝：`不能给未来日期打卡`；
+  - 删除 3 条测试记录后用户文献记录为 0。
+- **闪卡 RPC**（用户客户端给真实卡 `card-00001` 建 `flashcards` 行；验收当天 2026-12-26）：
+  - `known` → `next_review_date=2026-12-29`（今天+3）、`last_result=known`、`review_count=1`；
+  - `fuzzy` → `next_review_date=2026-12-27`（今天+1）、`last_result=fuzzy`、`review_count=2`；
+  - `unknown` → `next_review_date=2026-12-26`（今天）、`last_result=unknown`、`review_count=3`；
+  - 每次返回的值与 `flashcards` 行一致；`flashcard_reviews` 写入 3 条，顺序 `known→fuzzy→unknown`，`review_date` 均为今天。
+- **其它用户表**：`interview_progress` upsert `familiarity=null`（`in_mistakes=true`）再 upsert 为 `known`，均成功；`speaking_attempts` 插入（含 jsonb feedback）成功；`expressions` 插入含 tags/source_type/source_attempt_id 的行并按标签+文本查询到；`chapter_notes` upsert、更新成功；`mock_sessions`、`mock_session_questions` 插入成功。
+- **清理**：`admin.auth.admin.deleteUser` 删除临时用户后不可再查询；9 张用户表（`chapter_notes`、`flashcards`、`flashcard_reviews`、`literature_records`、`speaking_attempts`、`expressions`、`interview_progress`、`mock_sessions`、`mock_session_questions`）计数全部为 0；内容表计数不变（2 / 21 / 89 / 1560 / 24 / 40），私有 bucket `textbook-pdf` 仍为 `public=false`，包含 21 个 `ch-01.pdf…ch-21.pdf`。
+
+### 发现并修复的 bug
+
+- **现象**：首轮调用 `review_flashcard` 报 PostgreSQL `42702 column reference "review_count" is ambiguous`；整个事务回滚，闪卡仍停留在初始值、`flashcard_reviews` 无记录，前端提示“复习结果没有保存：…”。
+- **原因**：函数 `RETURNS TABLE (... review_count integer)` 的 OUT 参数 `review_count` 与 UPDATE 语句右侧未限定的列 `review_count = review_count + 1` 重名。
+- **修复**：在 [202612260001_init.sql](../supabase/migrations/202612260001_init.sql) 中给 `public.flashcards` 起别名 `f`，改为 `review_count = f.review_count + 1`；并新增 [202612260002_fix_review_flashcard.sql](../supabase/migrations/202612260002_fix_review_flashcard.sql)，用 `CREATE OR REPLACE FUNCTION` 重建同一函数（签名、返回列、`SECURITY INVOKER`、`search_path`、授权不变）。
+- **应用**：按分工未通过 service key / DB URL 改云端 schema；用户已在 Supabase SQL Editor 应用迁移 0002，随后数据层 91/91 与前端复习流程复测通过。未应用 0002 的环境仍会复现该报错。
+- **代码修复校验**：`npx tsc --noEmit` 退出 0；`npm test` 2 个测试文件 / 56 个测试全部通过；`npm run build` 退出 0。
+
+## C. 前端 E2E（真实登录页 + 真实 Supabase + AI mock）
+
+最终一轮：**56 项断言全部通过，0 失败**。首轮为 55 通过 / 1 失败，唯一失败是测试脚本在弹窗 `textarea` 的 `useEffect` 填入前就读取了旧值；改为等待预填值后重跑通过，非产品缺陷。
+
+1. **登录 → 首页**：`/login` 可打开；真实登录页输入临时用户邮箱和随机密码后进入 `/dashboard`，`今日任务` 下出现 4 个任务：教材闪卡、文献打卡、英语口语、模拟面试；新用户进度 `今日完成 0 / 4 项`。**通过**。
+2. **教材与搜索**：`/textbook` 默认出现知识卡（首卡 `card-00612`，“1. 遗传因素”）；点第一张“加入闪卡”后出现“已加入”。`/search?q=肿瘤标志物` 有结果（36 条，首条“一、肿瘤标志物的概念”）；点击首条回到 `/textbook?section=…&card=card-00264`，对应卡带 `is-highlighted` 且标题一致。**通过**。
+3. **闪卡复习**：`/textbook/review` 正面标题可见；点“翻面查看正文”后背面正文可见。点“会”后今日剩余从 1 → 0，出现“今天的闪卡队列清空了”；DB 核对 `next_review_date=2026-12-29`、`last_result=known`、`review_count=1`，`flashcard_reviews` 新增 1 条 `known`。**通过（云端修复后复测）**。
+4. **文献打卡**：`/literature` 点“记录今日文献”，填题目与文献 ID 并保存；记录出现且带“今天”“已打卡”，顶部按钮变为“编辑今日文献”，日历今日格子为已打卡；刷新后记录与已打卡状态仍在。**通过**。
+5. **口语 → 表达积累**：`/speaking` 加载 24 题，选第 3 题，填写 175 字符英文回答并提交；`POST /api/ai/speaking` 返回 200 且 `mock:true`，页面出现“演示反馈（未调用真实 AI）”与“固定参考范文”。点第一句参考句书签，弹窗预填同一句（149 字符），选固定标签“好句”并保存；`/expressions` 出现该条，按“好句”筛选仍命中 1 条，再搜索英文关键词 `believe` 仍命中 1 条。**通过**。
+6. **刷题 → 错题本**：`/interview` 首题（“简述肿瘤三级预防的含义，并分别举出肿瘤学中的具体例子。”）可展开参考答案；点“加入错题本”后按钮变为“已加入错题本 · 点击移除”；`/interview/mistakes` 能看到该题。**通过**。
+7. **模拟面试（3 题全程）**：`/interview/mock` 选“3 题”、温和追问模式并开始；3 题全部完成（每题均点“开始作答”写主答、点“开始回答追问”完成 3 轮追问并提交）。每题完成后可见 3 张追问记录卡、4 段反馈（主答 + 3 轮追问）、3 个改进点和“本题收束”，再进入下一题。最终点“完成本场，查看复盘”进入 `/interview/mock/<id>/review`：3 道题、3 条主答、9 轮追问与回答、12 段 AI 反馈（含“（演示反馈）”，出现 15 次）、9 个改进点条目与“下次可以改进的地方”，总览“完成追问 9”。DB：`mock_sessions.status=completed`，3 条 `mock_session_questions.phase=completed`，每题 `followups` 恰 3 条且均有 prompt/answer/feedback，`closing_feedback` 与 `improvement_points` 非空。**通过**。
+8. **设置页**（`127.0.0.1:3138`，`AI_MOCK_RESPONSES=false` 服务）：初始状态“未配置”；输入一个假测试 Key 点“保存到当前浏览器”，状态/标签变为“站内已保存”（`source=cookie`）；输入框被清空，可见文本、页面源码、保存 API 响应和 cookie 中均无明文假 Key（仅写入加密 HttpOnly cookie `study_ai_key`）。点“清除已保存 Key”后状态回到“未配置”，该 cookie 被清除，刷新后仍为“未配置”。假 Key 未用于任何真实调用。**通过**。
+
+### 失败 / 跳过
+
+- 首轮数据层 8 个失败：同一个 `review_flashcard` 云端函数 bug，已修复并在云端应用后复测 91/91 通过（见上）。
+- 首轮 E2E 1 个失败：测试脚本读取弹窗预填值的时机问题，修正等待后重跑 56/56 通过，非产品缺陷。
+- **跳过**：真实 DeepSeek API 调用（`.env.local` 的 DeepSeek Key 为空；本次主流程 `AI_MOCK_RESPONSES=true`，仅验证 mock 分支与设置页的保存/清除）；未做移动端/多浏览器兼容性验收。
+- 浏览器控制台各有 1 条 `Failed to load resource: 404` 静态资源日志（推测为站点未提供 favicon）；未影响任何流程，未进一步定位。
+
+## 清理与临时数据
+
+- 只停止了自己启动的 Next 进程（PID 31316 / 28036），确认 3137/3138 端口不再监听。
+- 所有临时 QA 用户均已删除：数据层 2 轮 × 2 个、E2E 2 轮 × 1 个；最终核对云端 `qa-*@example.org` 用户数为 0（剩余 1 个非 QA 用户），9 张用户表均为 0 行。
+- 教材与题库计数未被破坏（2 / 21 / 89 / 1560 / 24 / 40），21 个私有章节 PDF 仍在私有 bucket。
+- 已删除 `_qa_tmp`（临时脚本、`playwright-core`、npm cache、日志、截图、结果 JSON）、`tsconfig.tsbuildinfo` 与 `.next` 构建产物；未删除 `node_modules`、`教材/derived`、`.env.local`、`.git`。
+- **最终 git 状态**：分支 `main`，`git status --short` 为空。本轮提交：`7fc77a0`（教材审计文档更新）、`e6a1d1e`（闪卡 RPC 修复 SQL），以及本报告的 docs 提交；未 push、未部署。
