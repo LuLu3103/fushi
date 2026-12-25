@@ -74,7 +74,7 @@ src/components/           通用 UI、AppShell、Markdown 渲染、口语反馈�
 src/lib/                  常量、日期/打卡纯函数（study.ts）、AI 提示与解析（ai.ts）、
                           AI Key 加密与解析（ai-key-crypto.ts、ai-key.ts）、Supabase 客户端
 content/                  speaking-questions.json、interview-questions.json、textbook-outline.json
-supabase/migrations/      数据表、RLS、RPC、约束与触发器（初始迁移 202612260001_init.sql）
+supabase/migrations/      数据表、RLS、RPC、约束与触发器（按文件名顺序执行：202612260001_init.sql 初始化、202612260002_fix_review_flashcard.sql 闪卡函数修复）
 scripts/                  apply-schema、seed-questions、build-textbook、import-textbook 及 scripts/lib
 tests/                    Vitest 单元测试（study.ts、AI 返回解析与演示反馈、AI Key 加密）
 docs/                     教材整理审计、内容复核、人工验收清单
@@ -113,7 +113,7 @@ docs/                     教材整理审计、内容复核、人工验收清单
    npm run db:apply
    ```
 
-   或把 `supabase/migrations/202612260001_init.sql` 全文粘贴到 Supabase SQL Editor 执行。
+   或在 Supabase SQL Editor **按文件名顺序**执行 `supabase/migrations/` 下全部 SQL（当前 0001 初始化 + 0002 闪卡函数修复），不可只执行 0001；`npm run db:apply` 会自动包含两者。
 
    `db:apply` 会连接 `SUPABASE_DB_URL`，按文件名顺序执行 `supabase/migrations/` 下的 SQL。它面向首次初始化，**不承诺可重复执行**（未确认幂等）；如果在 SQL Editor 已经执行过或中途报错，请先核对数据库当前状态，不要盲目重跑。
 
@@ -241,7 +241,7 @@ npm run build
 
    `DEEPSEEK_API_KEY` 在服务端环境变量中配置后优先于站内 Key，正式部署推荐设置；`SUPABASE_SERVICE_ROLE_KEY` 同时也是站内 Key cookie 加密密钥的派生材料，变更它会让已保存的站内 Key 失效。未配置 `DEEPSEEK_API_KEY` 时，已登录用户仍可在“设置”页自行填写并在各自浏览器加密保存；Vercel 需使用 HTTPS 访问，cookie 会自动带 `Secure`。
 
-3. **不要把 `SUPABASE_DB_URL` 放进 Vercel**（除非你明确要在 CI 中执行数据库迁移；默认不需要）。数据库迁移是本地或一次性的控制台操作：在本地执行 `npm run db:apply`，或在 Supabase SQL Editor 粘贴 SQL。
+3. **不要把 `SUPABASE_DB_URL` 放进 Vercel**（除非你明确要在 CI 中执行数据库迁移；默认不需要）。数据库迁移是本地或一次性的控制台操作：在本地执行 `npm run db:apply`，或在 Supabase SQL Editor **按文件名顺序**执行 `supabase/migrations/` 下全部迁移（当前 0001 初始化 + 0002 闪卡函数修复），不可只执行 0001。
 4. `NEXT_PUBLIC_*` 的值会进入前端构建产物；若之后修改，需要重新部署让其生效。不要为了“让它能用”而把服务端密钥改成 `NEXT_PUBLIC_` 变量或写到客户端代码里。
 
 ### 3. Supabase Authentication URL 设置
