@@ -178,12 +178,13 @@ begin
     else v_today
   end;
 
-  update public.flashcards
+  -- 给表起别名并限定 RHS 的 review_count，避免与 RETURNS TABLE 的 OUT 参数重名（42702）。
+  update public.flashcards as f
   set next_review_date = v_next,
       last_result = p_result,
       last_reviewed_at = now(),
-      review_count = review_count + 1
-  where user_id = v_user and card_id = p_card_id;
+      review_count = f.review_count + 1
+  where f.user_id = v_user and f.card_id = p_card_id;
   if not found then
     raise exception '这张闪卡不存在或尚未加入';
   end if;
