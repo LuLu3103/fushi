@@ -594,16 +594,24 @@ export default function TextbookPage() {
   async function openPdf() {
     if (!selectedChapter || pdfBusy) return;
     setPdfBusy(true);
+    // 先在点击时同步打开空窗，避免等待签名链接期间被浏览器当成弹窗拦截。
     const popup = window.open("about:blank", "_blank");
     try {
-      const response = await fetch(`/api/textbook/pdf?chapter=${encodeURIComponent(selectedChapter.id)}`);
-      const data = (await response.json().catch(() => ({}))) as { url?: string; error?: string };
-      if (!response.ok || !data.url) throw new Error(data.error || "PDF 参考暂时无法打开。");
+      const bucket = process.env.NEXT_PUBLIC_SUPABASE_TEXTBOOK_BUCKET?.trim() || "textbook-pdf";
+      const { data, error } = await supabase.storage
+        .from(bucket)
+        .createSignedUrl(`${selectedChapter.id}.pdf`, 3600);
+      if (error || !data?.signedUrl) {
+        throw new Error(
+          "需要应用最新迁移 202612270005_textbook_pdf_storage_read.sql，或 PDF 尚未导入/无权限",
+        );
+      }
       if (popup) {
         popup.opener = null;
-        popup.location.href = data.url;
+        popup.location.href = data.signedUrl;
       } else {
-        window.open(data.url, "_blank", "noopener,noreferrer");
+        // 带 noopener 时 window.open 按规范返回 null，不能据此判断是否被拦截。
+        window.open(data.signedUrl, "_blank", "noopener,noreferrer");
       }
     } catch (error) {
       popup?.close();
