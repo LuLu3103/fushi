@@ -9,6 +9,7 @@
 import fs from "node:fs";
 import path from "node:path";
 import crypto from "node:crypto";
+import { mergeParagraphBlocks } from "./lib/textbook-format.mjs";
 
 const ROOT = process.cwd();
 const TEXTBOOK_DIR = path.join(ROOT, "教材");
@@ -202,11 +203,12 @@ function formatBlock(block) {
 }
 
 function formatBlocks(blocks) {
-  return blocks
-    .map(formatBlock)
-    .map((s) => s.trim())
-    .filter(Boolean)
-    .join("\n\n")
+  return mergeParagraphBlocks(
+    blocks.map((block) => ({
+      text: formatBlock(block),
+      type: block.kind === "subheading" ? "subheading" : block.type,
+    })),
+  )
     .replace(/\n{3,}/g, "\n\n")
     .trim();
 }
@@ -747,6 +749,7 @@ function main() {
       notes: [
         "第一章在 PDF 书签中没有节级条目，系统仅增加“全章内容”虚拟节承托，不推测节名。",
         "分组标题（一、… / （一）…）不单独成卡；若某中文编号下没有阿拉伯数字子目，则其本身作为一张知识卡。",
+        "正文块仅在上一块未以句末标点结束且下一块为普通正文时合并为同一段；标题、列表、表格、公式、图注保持独立。",
         "插图不进入站内正文，按章通过 PDF 参考入口回看原书。",
         "参考文献列表不进入知识卡；正文中的表格转为 Markdown 表格。",
       ],
