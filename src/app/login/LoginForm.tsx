@@ -66,14 +66,16 @@ export default function LoginForm({
         <div className="setup-code" aria-label="需要配置的环境变量">
           <span>NEXT_PUBLIC_SUPABASE_URL</span>
           <span>NEXT_PUBLIC_SUPABASE_ANON_KEY</span>
-          <span>DEEPSEEK_API_KEY</span>
+          <span>AI_API_KEY（可选）</span>
         </div>
         <div className="login-setup-steps">
           <p><b>1</b> 按 README 创建数据库表并导入内容</p>
           <p><b>2</b> 在 Supabase 控制台为自己创建一个邮箱/密码账号</p>
           <p><b>3</b> 回到这里，用同一个账号登录</p>
         </div>
-        <p className="login-note">密钥只保存在本地环境变量中，不会提交到 GitHub。</p>
+        <p className="login-note">
+          配置只保存在本地环境变量中，不会提交到 GitHub。AI 服务是可选配置，登录后也可在“设置”页选择服务商并填写 AI_API_KEY，无需写入环境变量。
+        </p>
       </div>
     );
   }

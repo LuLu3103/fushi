@@ -22,7 +22,6 @@ import {
   BACKUP_MAX_MB,
   BACKUP_TABLES,
   formatExportFilename,
-  getBackupRestoreBlockers,
   parseBackupText,
   type BackupPayload,
   type BackupSummary,
@@ -40,7 +39,7 @@ import {
   validateModelInput,
   type AIProviderPresetId,
 } from "@/lib/ai-config";
-import { formatZhDateTime, todayShanghai } from "@/lib/study";
+import { formatZhDateTime } from "@/lib/study";
 
 type AISource = "mock" | "env" | "cookie" | "none";
 type AIStatus = {
@@ -55,7 +54,6 @@ type BackupPreview = {
   fileName: string;
   payload: BackupPayload;
   summary: BackupSummary;
-  blockers: string[];
 };
 
 const BACKUP_COLUMNS_STYLE: CSSProperties = {
@@ -435,18 +433,12 @@ export default function SettingsPage() {
       const text = await file.text();
       const parsed = parseBackupText(text);
       if (!parsed.ok) throw new Error(parsed.error);
-      const blockers = getBackupRestoreBlockers(parsed.payload, todayShanghai());
       setBackupPreview({
         fileName: file.name || "备份文件",
         payload: parsed.payload,
         summary: parsed.summary,
-        blockers,
       });
-      if (blockers.length > 0) {
-        notifyToast("该备份当前无法直接恢复，请查看预览中的原因。", "error");
-      } else {
-        notifyToast("已读取备份文件，请核对预览后确认是否恢复。", "info");
-      }
+      notifyToast("已读取备份文件，请核对预览后确认是否恢复。", "info");
     } catch (error) {
       const message = error instanceof Error ? error.message : "读取备份文件失败，请重试。";
       setBackupError(message);
@@ -458,7 +450,7 @@ export default function SettingsPage() {
 
   async function handleBackupRestore() {
     const preview = backupPreview;
-    if (!preview || backupBusy || !backupAck || preview.blockers.length > 0) return;
+    if (!preview || backupBusy || !backupAck) return;
     const confirmed = window.confirm(
       `即将用“${preview.fileName}”覆盖当前账号的 ${preview.summary.totalRows} 条学习记录。此操作不能撤销，建议先导出当前备份。确认继续吗？`,
     );
@@ -872,12 +864,6 @@ export default function SettingsPage() {
               会被忽略，所有记录一律归属当前登录账号；AI 服务配置（API Key、Base URL、模型）与登录状态不会被修改。
             </Notice>
 
-            {backupPreview.blockers.length > 0 ? (
-              <div style={{ marginTop: 12 }}>
-                <InlineError>该备份当前无法直接恢复：{backupPreview.blockers.join(" ")}</InlineError>
-              </div>
-            ) : null}
-
             <label
               style={{
                 display: "flex",
@@ -887,14 +873,14 @@ export default function SettingsPage() {
                 color: "var(--color-ink-soft)",
                 fontSize: 12,
                 lineHeight: 1.7,
-                cursor: backupPreview.blockers.length > 0 ? "not-allowed" : "pointer",
+                cursor: "pointer",
               }}
             >
               <input
                 type="checkbox"
                 checked={backupAck}
                 onChange={(event) => setBackupAck(event.target.checked)}
-                disabled={backupBusy !== null || backupPreview.blockers.length > 0}
+                disabled={backupBusy !== null}
                 style={{ width: 15, height: 15, marginTop: 3, flex: "0 0 15px", accentColor: "var(--color-pine-700)" }}
               />
               <span>我已了解：导入会覆盖当前账号现有的学习数据，且不能自动撤销；建议先导出当前备份。</span>
@@ -905,7 +891,7 @@ export default function SettingsPage() {
                 type="button"
                 className="btn btn-danger"
                 onClick={handleBackupRestore}
-                disabled={backupBusy !== null || !backupAck || backupPreview.blockers.length > 0}
+                disabled={backupBusy !== null || !backupAck}
               >
                 <RotateCcw size={15} />
                 {backupBusy === "restore" ? "正在覆盖恢复并校验…" : "确认覆盖并恢复"}
@@ -927,8 +913,9 @@ export default function SettingsPage() {
 
         <p className="hint" style={{ marginTop: 14 }}>
           <strong>备份不包含：</strong>API Key、cookie、密码或登录凭据、共享教材、口语题库、内置面试题库，以及其他账号的数据。
-          恢复采用“先抓取当前完整快照，再覆盖写入；失败时尽量用快照回滚”的补偿机制，并非数据库事务；回滚也失败时会明确提示当前数据可能不完整。
-          受现有文献补卡触发器限制，部分历史文献打卡可能无法直接恢复，预览中会提前给出阻断原因，此时不会改动任何数据。
+          恢复采用“先抓取当前完整快照，再覆盖写入；失败时自动用快照回滚”的补偿机制，并非数据库事务；回滚也失败时会明确提示当前数据可能不完整。
+          历史文献打卡（含原有的补卡标记）可以原样恢复；恢复需要服务端配置 SUPABASE_SERVICE_ROLE_KEY，未配置时会在改动任何数据前停止。
+          恢复期间请勿在其他页面并发写入，以免回滚快照时覆盖这些新改动。
         </p>
       </section>
     </div>

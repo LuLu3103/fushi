@@ -95,3 +95,36 @@
 - 旧限制“备份跨天后再恢复时历史日期的正常文献打卡会被触发器拒绝、恢复前预检会阻断”已解决：[202612260004_backup_restore_support.sql](../supabase/migrations/202612260004_backup_restore_support.sql) 为 `validate_literature_record()` 增加仅 `auth.role() = 'service_role'` 可用的恢复路径（普通用户当天打卡与补卡规则不变），并给 `flashcard_reviews` 补充本人 DELETE policy（0001 的 grant 已包含 delete，无需额外授权）。服务端 `literature_records` 的删除/写入/回滚改用 service role 客户端且始终限定当前登录用户，`flashcard_reviews` 恢复改回登录用户客户端；缺少 `SUPABASE_SERVICE_ROLE_KEY` 时在任何改动前返回 503。
 - 本次**未应用 0004 到云端**，未使用 service key / DB URL 执行 DDL；需要用户在 Supabase SQL Editor 按文件名顺序应用 0004 后，云端才能原样恢复历史文献记录并由本人删除旧的闪卡复习记录。
 - 本次校验：`npx tsc --noEmit` 退出 0；`npm test` 8 个测试文件 / 139 项全部通过（含 0004 迁移静态约束与历史文献不再被预检阻断的测试）。按分工未执行 build、未重启 3000 服务、未 push。
+
+## 2026-12-26 迭代验收：分段/高亮/章节笔记/自定义 AI 服务商
+
+日期：2026-12-26（Asia/Shanghai）。范围：教材异常分段修复后的连续文本、教材文字高亮、章节笔记页、自定义 AI 服务商（本轮第 1 部分）。
+环境：本地生产构建 `next start -p 3000`（Node PID 37772）、云端 Supabase（用户已应用 0001–0004）、系统 Chrome headless + 临时安装的 `playwright-core`；通过真实 `/login` 表单登录临时 QA 用户。未改动 `.env.local`，未 push、未部署。
+
+### 文案与 UI 收尾
+
+- [src/app/(app)/settings/page.tsx](../src/app/(app)/settings/page.tsx)：备份区删除“受现有文献补卡触发器限制…”旧提示；删除恒为空的 `getBackupRestoreBlockers` 预检及阻断展示（`src/lib/backup.ts` 中该兼容导出保留，但设置页不再使用）。新提示说明：恢复为“快照 + 补偿回滚”，失败自动用快照回滚、回滚也失败会明确提示；并非数据库事务，恢复期间应避免并发写入；历史文献打卡（含原有补卡标记）可以原样恢复；`SUPABASE_SERVICE_ROLE_KEY` 未配置时会在改动任何数据前停止。
+- [src/app/login/LoginForm.tsx](../src/app/login/LoginForm.tsx)：环境配置卡片中的 `DEEPSEEK_API_KEY` 改为 `AI_API_KEY（可选）`，并说明登录后也可在“设置”页配置 AI 服务商。其余源码中的 `DEEPSEEK_*` 仅作向后兼容说明；README 与旧验收记录未改。
+- 设置页 AI 配置、备份导出/预览/恢复逻辑未改；本轮未对备份逻辑做功能改动。
+
+### 构建与单元测试
+
+- 清理 `.next` 后：`npx tsc --noEmit` 退出 0；`npm test` 8 个测试文件 / 139 项全部通过；`npm run build` 退出 0。
+- 以 `.next` 启动 `next start -p 3000`（Node PID 37772），`GET http://127.0.0.1:3000/login` 返回 200，验收后保持运行。
+- 本轮源码 diff：2 个文件（+13 / −24）；未新增单元测试（E2E 未发现需要修复的新功能产品 bug）。
+
+### 浏览器 E2E（67/67 断言通过，控制台/页面错误 0）
+
+1. **教材分段**：`/search?q=肿瘤标志物` 返回 36 条；进入 `card-00264` 后确认“特征性存在于恶性肿瘤细胞”“当肿瘤发生、发展时”等文本在同一段连续显示；本节 104 个段落全部非空、段落内无换行；抽查旧问题 `card-00007`（“其正常功能是控制细胞生长、分化和凋亡…”）与 `card-00006`（“20 世纪 70 年代调查资料显示…”）均连续显示。**通过**。
+2. **文字高亮**：在 `card-00264` 正文用 DOM Range 选中同一段内的中文句子“这些物质存在于肿瘤细胞和组织中，也可进入血液和其他体液。”，出现“高亮选中文字”按钮；点击后出现 `<mark class="textbook-highlight">` 与“我的高亮”列表，`textbook_highlights` 有对应行；刷新后仍显示；点“移除”后 mark、列表与 DB 行均消失。**通过**。
+3. **章节笔记页**：侧栏“章节笔记”进入 `/textbook/notes`，列出 21 章；“已写/未写”筛选与“流行病学”搜索可用；“第一章 绪论”写入含标题、粗体、3 项列表和唯一标记 `ITER-QA-…` 的 Markdown 笔记，预览正常，保存后列表显示“已写 1 / 21 章”，刷新仍在，DB `chapter_notes` 对应行内容一致，“去精读”跳到 `/textbook?section=ch-01-sec-all`（10 张知识卡）。**通过**。
+4. **自定义 AI 服务商**：设置页初始“未配置”；OpenAI、通义千问预设分别自动填充 Base URL / 模型；填入本地 `http://127.0.0.1:3221/v1`、模型 `qa-mock-model`、随机 fake key 保存后状态为“站内配置”，显示保存的 Base URL / 模型，输入框清空且页面不含 Key 明文；`GET /api/settings/ai-key` 仅返回 `configured/source/baseUrl/model/hasSavedKey`，无 Key 明文或密文字段；`study_ai_key` / `study_ai_config` cookie 为 HttpOnly、SameSite=Lax、Path=/，值为加密值，`document.cookie` 与 localStorage 均无 Key；在 `/speaking` 提交 276 字符回答后，API 返回 200 且 `mock=false`，页面显示“反馈与参考范文”而非“演示反馈”，mock 上游的评语 / 亮点 / 两条建议均渲染；mock 服务恰好收到 1 次 `/v1/chat/completions` 请求，`Authorization: Bearer sk-qa-…` 使用已保存 fake key、`model=qa-mock-model`、`response_format=json_object`，请求体含考生回答；`speaking_attempts` 已保存该反馈；回设置页“清除已保存配置”后状态“未配置”、GET 为 `configured=false/source=none`、两个 cookie 移除、刷新后仍为未配置。**通过**。
+
+### 限制与遗留
+
+- **真实外部 AI 未验证**：本轮未使用真实服务商 Key，也未调用任何外部 AI；已用本地 OpenAI 兼容 HTTP mock 验证“站内保存配置 → 服务端解密 → `/chat/completions` 请求 → 反馈渲染 / 保存”的完整真实路径（`AI_MOCK_RESPONSES=false`、`mock=false`）。真实模型返回质量与 401 / 429 / 超时等上游错误处理仍未实测。
+- 备份导出 / 覆盖恢复（含 0004 后的历史文献恢复）留待下一轮验收；本轮只更新提示文案，未改动恢复逻辑。
+- 登录页“环境未配置”分支（已去掉旧 `DEEPSEEK_API_KEY` 文案）在当前已配置 Supabase 的本机无法通过浏览器直达，只经源码与构建校验。
+- 验收脚本备注：章节笔记列表摘要按既有 `truncateText` 规则去掉 Markdown 字符与连字符，脚本据此改用去连字符的文本断言；一次整页导航偶发被中间件落到 `/dashboard`，重试后通过（最终轮无重试，67/67），未改产品代码。
+- 清理：临时 QA 用户 `iterqa-1798296547208@example.org` 已用 `admin.deleteUser` 删除（级联后 9 张用户表该用户行数均为 0）；`_qa_tmp`（脚本、playwright-core、截图、日志、mock server）已删除，端口 3221 不再监听。3000 的 Next 服务（PID 37772）保留运行。
+- 最终 `git status --short` 为空；本轮提交：`fix: 收尾新功能文案并记录迭代验收`（未 push、未部署）。
