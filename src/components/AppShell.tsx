@@ -14,6 +14,7 @@ import {
   LogOut,
   Menu,
   Mic,
+  NotebookPen,
   Quote,
   Settings,
   Timer,
@@ -33,6 +34,7 @@ const NAV_GROUPS: NavGroup[] = [
     label: "教材学习",
     items: [
       { label: "教材精读", href: "/textbook", icon: BookOpen },
+      { label: "章节笔记", href: "/textbook/notes", icon: NotebookPen },
       { label: "闪卡复习", href: "/textbook/review", icon: Layers },
     ],
   },
@@ -69,6 +71,7 @@ const BOTTOM_NAV: { label: string; href: string; icon: LucideIcon }[] = [
 function isActive(href: string, pathname: string): boolean {
   if (href === "/dashboard") return pathname === "/dashboard";
   if (href === "/textbook") return pathname === "/textbook" || pathname.startsWith("/search");
+  if (href === "/textbook/notes") return pathname === "/textbook/notes" || pathname.startsWith("/textbook/notes/");
   if (href === "/textbook/review") return pathname.startsWith("/textbook/review");
   if (href === "/literature") return pathname === "/literature";
   if (href === "/speaking") return pathname === "/speaking";
