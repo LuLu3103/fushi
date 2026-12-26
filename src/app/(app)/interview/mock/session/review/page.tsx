@@ -1,13 +1,14 @@
 "use client";
 
-import { useCallback, useEffect, useMemo, useState } from "react";
+import { Suspense, useCallback, useEffect, useMemo, useState } from "react";
 import Link from "next/link";
-import { useParams } from "next/navigation";
+import { useSearchParams } from "next/navigation";
 import { ArrowLeft, ArrowRight, BookOpen, Clock, MessageSquare, RotateCcw, Sparkles, Timer } from "lucide-react";
 import Markdown from "@/components/Markdown";
 import { EmptyState, InlineError, LoadingBlock, PageHeader, Tag } from "@/components/ui";
-import { createClient } from "@/lib/supabase/client";
 import { DIFFICULTY_LABELS, MOCK_MODES, MOCK_TOTAL_QUESTION_LIMIT } from "@/lib/constants";
+import { mockSessionHref } from "@/lib/mock-flow";
+import { loadMockSession } from "@/lib/mock-client";
 import { formatDuration, formatDurationText, formatZhDateTime } from "@/lib/study";
 import type { FollowupItem, MockSession, MockSessionQuestion } from "@/lib/types";
 
@@ -29,10 +30,9 @@ function Paragraphs({ text }: { text: string }) {
   );
 }
 
-export default function MockReviewPage() {
-  const supabase = useMemo(() => createClient(), []);
-  const params = useParams<{ id: string }>();
-  const sessionId = typeof params.id === "string" ? params.id : params.id?.[0] || "";
+function MockReviewContent() {
+  const searchParams = useSearchParams();
+  const sessionId = (searchParams?.get("id") || "").trim();
   const [session, setSession] = useState<MockSession | null>(null);
   const [questions, setQuestions] = useState<MockSessionQuestion[]>([]);
   const [loading, setLoading] = useState(true);
@@ -42,31 +42,18 @@ export default function MockReviewPage() {
   const load = useCallback(async () => {
     setLoading(true);
     setError("");
-    if (!sessionId) {
-      setError("缺少模拟场次。");
-      setLoading(false);
-      return;
-    }
     try {
-      const [sRes, qRes] = await Promise.all([
-        supabase.from("mock_sessions").select("*").eq("id", sessionId).maybeSingle(),
-        supabase.from("mock_session_questions").select("*").eq("session_id", sessionId).order("position", { ascending: true }),
-      ]);
-      const firstError = sRes.error || qRes.error;
-      if (firstError) throw firstError;
-      if (!sRes.data) {
-        setSession(null);
-        setError("没有找到这次模拟记录，可能链接有误或不属于当前账号。");
-        return;
-      }
-      setSession(sRes.data as MockSession);
-      setQuestions((qRes.data || []) as MockSessionQuestion[]);
+      const loaded = await loadMockSession(sessionId);
+      setSession(loaded.session);
+      setQuestions(loaded.questions);
     } catch (err) {
+      setSession(null);
+      setQuestions([]);
       setError(messageOf(err));
     } finally {
       setLoading(false);
     }
-  }, [sessionId, supabase]);
+  }, [sessionId]);
 
   useEffect(() => {
     load();
@@ -125,7 +112,7 @@ export default function MockReviewPage() {
         <PageHeader kicker="MOCK REVIEW · 模拟复盘" title="这一场还没有结束。" description="完成最后一题的收束并进入复盘后，这里才会生成完整记录。" />
         <div className="panel">
           <EmptyState icon={<Clock size={22} />} title="复盘尚未生成" description="你可以先回到考场继续作答；已经用掉的时间会保留。">
-            <Link href={`/interview/mock/${session.id}`} className="btn btn-primary btn-sm">
+            <Link href={mockSessionHref(session.id)} className="btn btn-primary btn-sm">
               回到考场继续
             </Link>
           </EmptyState>
@@ -312,5 +299,23 @@ export default function MockReviewPage() {
         </>
       )}
     </>
+  );
+}
+
+/** 静态导出时的骨架屏；useSearchParams 需要 Suspense 边界。 */
+export default function MockReviewPage() {
+  return (
+    <Suspense
+      fallback={
+        <>
+          <PageHeader kicker="MOCK REVIEW · 模拟复盘" title="正在整理这一场的记录…" />
+          <div className="panel">
+            <LoadingBlock label="正在加载复盘内容…" />
+          </div>
+        </>
+      }
+    >
+      <MockReviewContent />
+    </Suspense>
   );
 }

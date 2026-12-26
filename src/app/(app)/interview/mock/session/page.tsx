@@ -1,8 +1,8 @@
 "use client";
 
-import { useCallback, useEffect, useMemo, useState } from "react";
+import { Suspense, useCallback, useEffect, useMemo, useRef, useState } from "react";
 import Link from "next/link";
-import { useParams, useRouter } from "next/navigation";
+import { useRouter, useSearchParams } from "next/navigation";
 import {
   ArrowLeft,
   ArrowRight,
@@ -15,9 +15,21 @@ import {
   Sparkles,
   Timer,
 } from "lucide-react";
-import { InlineError, LoadingBlock, PageHeader, Spinner, Tag } from "@/components/ui";
-import { createClient } from "@/lib/supabase/client";
-import { DIFFICULTY_LABELS, MOCK_MODES, MOCK_TIME_LIMITS, MOCK_TOTAL_QUESTION_LIMIT } from "@/lib/constants";
+import { InlineError, LoadingBlock, Notice, PageHeader, Spinner, Tag } from "@/components/ui";
+import { getAIConfigStatus } from "@/lib/client-ai";
+import {
+  DIFFICULTY_LABELS,
+  MOCK_MODES,
+  MOCK_TIME_LIMITS,
+  MOCK_TOTAL_QUESTION_LIMIT,
+} from "@/lib/constants";
+import { mockReviewHref } from "@/lib/mock-flow";
+import {
+  isMockAIConfigMissing,
+  loadMockSession,
+  performMockAction,
+  type MockActionResult,
+} from "@/lib/mock-client";
 import { formatDuration } from "@/lib/study";
 import type { FollowupItem, MockSession, MockSessionQuestion } from "@/lib/types";
 
@@ -29,6 +41,8 @@ const PHASE_LABEL: Record<string, string> = {
   followup_answering: "追问 · 作答中",
   completed: "本题已完成",
 };
+
+type RoomAction = "begin_answer" | "submit_main" | "submit_followup" | "advance";
 
 function messageOf(error: unknown): string {
   if (error instanceof Error) return error.message;
@@ -44,62 +58,48 @@ function phaseLimit(phase: string): number {
   return 0;
 }
 
-export default function MockSessionPage() {
-  const supabase = useMemo(() => createClient(), []);
+function MockSessionRoom() {
   const router = useRouter();
-  const params = useParams<{ id: string }>();
-  const sessionId = typeof params.id === "string" ? params.id : params.id?.[0] || "";
+  const searchParams = useSearchParams();
+  const sessionId = (searchParams?.get("id") || "").trim();
 
   const [session, setSession] = useState<MockSession | null>(null);
   const [questions, setQuestions] = useState<MockSessionQuestion[]>([]);
   const [loading, setLoading] = useState(true);
   const [error, setError] = useState("");
   const [actionError, setActionError] = useState("");
+  const [actionNeedsSettings, setActionNeedsSettings] = useState(false);
   const [busyAction, setBusyAction] = useState<string | null>(null);
   const [now, setNow] = useState<number>(() => Date.now());
   const [answerText, setAnswerText] = useState("");
+  const [aiConfigured, setAiConfigured] = useState<boolean | null>(null);
+  // 同一标签页内的同步在途锁：state 更新前的连点不会发出第二个 AI 请求。
+  const busyRef = useRef(false);
 
   const refresh = useCallback(
     async (showLoading: boolean) => {
-      if (!sessionId) {
-        setError("缺少模拟场次。");
-        setLoading(false);
-        return;
-      }
       if (showLoading) setLoading(true);
+      let redirecting = false;
       try {
-        const [sRes, qRes] = await Promise.all([
-          supabase.from("mock_sessions").select("*").eq("id", sessionId).maybeSingle(),
-          supabase.from("mock_session_questions").select("*").eq("session_id", sessionId).order("position", { ascending: true }),
-        ]);
-        const firstError = sRes.error || qRes.error;
-        if (firstError) throw firstError;
-        if (!sRes.data) {
-          setSession(null);
-          setQuestionDataError("没有找到这次模拟面试，可能链接有误或不属于当前账号。");
+        const loaded = await loadMockSession(sessionId);
+        if (loaded.session.status === "completed") {
+          redirecting = true;
+          router.replace(mockReviewHref(sessionId));
           return;
         }
-        const s = sRes.data as MockSession;
-        if (s.status === "completed") {
-          router.replace(`/interview/mock/${sessionId}/review`);
-          return;
-        }
-        setSession(s);
-        setQuestions((qRes.data || []) as MockSessionQuestion[]);
+        setSession(loaded.session);
+        setQuestions(loaded.questions);
         setError("");
+        setActionError("");
+        setActionNeedsSettings(false);
       } catch (err) {
         setError(messageOf(err));
       } finally {
-        if (showLoading) setLoading(false);
+        if (showLoading && !redirecting) setLoading(false);
       }
     },
-    [router, sessionId, supabase],
+    [router, sessionId],
   );
-
-  function setQuestionDataError(message: string) {
-    setError(message);
-    setLoading(false);
-  }
 
   useEffect(() => {
     refresh(true);
@@ -110,6 +110,17 @@ export default function MockSessionPage() {
     return () => window.clearInterval(timer);
   }, []);
 
+  useEffect(() => {
+    const syncAIStatus = () => setAiConfigured(getAIConfigStatus().configured);
+    syncAIStatus();
+    window.addEventListener("focus", syncAIStatus);
+    window.addEventListener("storage", syncAIStatus);
+    return () => {
+      window.removeEventListener("focus", syncAIStatus);
+      window.removeEventListener("storage", syncAIStatus);
+    };
+  }, []);
+
   const current = useMemo(
     () => (session ? questions.find((q) => q.position === session.current_position) || null : null),
     [questions, session],
@@ -118,6 +129,7 @@ export default function MockSessionPage() {
   useEffect(() => {
     setAnswerText("");
     setActionError("");
+    setActionNeedsSettings(false);
     if (current?.id) window.scrollTo({ top: 0, behavior: "smooth" });
   }, [current?.id]);
 
@@ -142,37 +154,58 @@ export default function MockSessionPage() {
   const isLastQuestion = session ? session.current_position >= session.question_count - 1 : false;
   const modeMeta = session ? MOCK_MODES[session.mode] : null;
 
-  async function perform(action: string, payload: Record<string, unknown> = {}) {
-    if (!current || busyAction) return;
+  async function perform(action: RoomAction, payload: { answer?: string; round?: number } = {}) {
+    if (!current || busyRef.current) return;
+    busyRef.current = true;
     setBusyAction(action);
     setActionError("");
+    setActionNeedsSettings(false);
     try {
-      const response = await fetch("/api/mock/question", {
-        method: "POST",
-        headers: { "Content-Type": "application/json" },
-        body: JSON.stringify({ action, sessionQuestionId: current.id, ...payload }),
-      });
-      const data = (await response.json().catch(() => ({}))) as { error?: string; done?: boolean };
-      if (!response.ok) throw new Error(data.error || "本轮操作没有完成，请稍后重试。");
+      let result: MockActionResult;
+      switch (action) {
+        case "begin_answer":
+          result = await performMockAction({ action: "begin_answer", sessionQuestionId: current.id });
+          break;
+        case "submit_main":
+          result = await performMockAction({
+            action: "submit_main",
+            sessionQuestionId: current.id,
+            answer: payload.answer ?? "",
+          });
+          break;
+        case "submit_followup":
+          result = await performMockAction({
+            action: "submit_followup",
+            sessionQuestionId: current.id,
+            round: payload.round ?? 0,
+            answer: payload.answer ?? "",
+          });
+          break;
+        case "advance":
+          result = await performMockAction({ action: "advance", sessionQuestionId: current.id });
+          break;
+      }
       setAnswerText("");
-      if (action === "advance" && data.done) {
-        router.replace(`/interview/mock/${sessionId}/review`);
+      if (result.action === "advance" && result.done) {
+        router.replace(mockReviewHref(sessionId));
         return;
       }
       await refresh(false);
     } catch (err) {
       setActionError(messageOf(err));
+      setActionNeedsSettings(isMockAIConfigMissing(err));
     } finally {
+      busyRef.current = false;
       setBusyAction(null);
     }
   }
 
   function submitAnswer() {
-    if (!current || !answerText.trim() || busyAction) return;
+    if (!current || !answerText.trim() || busyRef.current) return;
     if (phase === "main_answering") {
-      perform("submit_main", { answer: answerText.trim() });
+      void perform("submit_main", { answer: answerText.trim() });
     } else if (phase === "followup_answering") {
-      perform("submit_followup", { round: current.current_round, answer: answerText.trim() });
+      void perform("submit_followup", { round: current.current_round, answer: answerText.trim() });
     }
   }
 
@@ -243,6 +276,10 @@ export default function MockSessionPage() {
   }
 
   const submitting = busyAction === "submit_main" || busyAction === "submit_followup";
+  const canRetrySubmit =
+    !actionNeedsSettings &&
+    (phase === "main_answering" || phase === "followup_answering") &&
+    Boolean(answerText.trim());
 
   return (
     <>
@@ -256,6 +293,24 @@ export default function MockSessionPage() {
           </Link>
         }
       />
+
+      {aiConfigured === false ? (
+        <div style={{ marginBottom: 14 }}>
+          <Notice tone="error">
+            <div>
+              <strong>当前浏览器还没有配置 AI 服务。</strong>{" "}
+              可以先看题，但提交主答或追问前需要先到
+              <Link
+                href="/settings"
+                style={{ marginLeft: 6, fontWeight: 600, textDecoration: "underline" }}
+              >
+                设置页
+              </Link>
+              填写并保存 API Key、Base URL 与模型。
+            </div>
+          </Notice>
+        </div>
+      ) : null}
 
       <div className="mock-room-top panel animate-enter">
         <div className="mock-progress-main">
@@ -433,9 +488,20 @@ export default function MockSessionPage() {
               <div className="notice notice-error" style={{ marginTop: 13 }} role="alert">
                 <div>
                   {actionError}
-                  <button type="button" className="btn btn-secondary btn-sm" style={{ marginLeft: 10 }} onClick={() => refresh(false)} disabled={busyAction !== null}>
+                  {actionNeedsSettings ? (
+                    <Link href="/settings" className="btn btn-primary btn-sm" style={{ marginLeft: 10 }}>
+                      前往设置
+                    </Link>
+                  ) : null}
+                  {canRetrySubmit ? (
+                    <button type="button" className="btn btn-primary btn-sm" style={{ marginLeft: 10 }} onClick={submitAnswer} disabled={busyAction !== null}>
+                      重试提交
+                    </button>
+                  ) : null}
+                  <button type="button" className="btn btn-secondary btn-sm" style={{ marginLeft: 6 }} onClick={() => refresh(false)} disabled={busyAction !== null}>
                     刷新进度
                   </button>
+                  {canRetrySubmit ? <span style={{ marginLeft: 8 }}>你的回答仍保留在输入框中。</span> : null}
                 </div>
               </div>
             ) : null}
@@ -473,7 +539,9 @@ export default function MockSessionPage() {
                 <strong>{formatDuration(answeringTotal)}</strong>
               </div>
             </div>
-            <p className="mock-timer-note">思考与作答按服务器时间戳累计；超出建议时长只提醒，不强制终止。</p>
+            <p className="mock-timer-note">
+              思考与作答按当前浏览器时间累计，刷新或离开后回来会按保存的时间戳续算；超出建议时长只提醒，不强制终止。
+            </p>
           </section>
 
           <section className={`panel mock-mode-card ${session.mode}`}>
@@ -490,11 +558,29 @@ export default function MockSessionPage() {
             <ul>
               <li>每道主答后进入 <b>3 轮追问</b>，每轮都单独保存。</li>
               <li>先点“开始作答”再输入，思考与作答分开计时。</li>
-              <li>如暂时离开，本场计时继续；回来可接着作答。</li>
+              <li>如暂时离开，本场计时继续；回来可接着作答（按当前浏览器时间计算）。</li>
             </ul>
           </section>
         </aside>
       </div>
     </>
+  );
+}
+
+/** 静态导出时的骨架屏；useSearchParams 需要 Suspense 边界。 */
+export default function MockSessionPage() {
+  return (
+    <Suspense
+      fallback={
+        <>
+          <PageHeader kicker="MOCK ROOM · 模拟面试" title="正在进入考场…" description="在计时里，把知识讲成自己的话。" />
+          <div className="panel">
+            <LoadingBlock label="正在加载这一场模拟…" />
+          </div>
+        </>
+      }
+    >
+      <MockSessionRoom />
+    </Suspense>
   );
 }

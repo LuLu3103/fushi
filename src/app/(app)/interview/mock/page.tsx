@@ -24,6 +24,8 @@ import {
   type MockMode,
 } from "@/lib/constants";
 import { formatDurationText, formatZhDateTime } from "@/lib/study";
+import { mockReviewHref, mockSessionHref } from "@/lib/mock-flow";
+import { createMockSession } from "@/lib/mock-client";
 import type { MockSession } from "@/lib/types";
 
 function messageOf(error: unknown): string {
@@ -76,14 +78,9 @@ export default function MockHomePage() {
     setCreating(true);
     setCreateError("");
     try {
-      const response = await fetch("/api/mock", {
-        method: "POST",
-        headers: { "Content-Type": "application/json" },
-        body: JSON.stringify({ mode, count }),
-      });
-      const data = (await response.json().catch(() => ({}))) as { id?: string; error?: string };
-      if (!response.ok || !data.id) throw new Error(data.error || "创建模拟面试失败，请稍后重试。");
-      router.push(`/interview/mock/${data.id}`);
+      // 静态站没有 API：浏览器直接以当前登录用户抽题并写入 mock_sessions / mock_session_questions。
+      const id = await createMockSession({ mode, count });
+      router.push(mockSessionHref(id));
     } catch (err) {
       setCreateError(messageOf(err));
       setCreating(false);
@@ -228,7 +225,7 @@ export default function MockHomePage() {
                   <p><Timer size={13} /> 计时规则</p>
                   <span>主答：思考 {MOCK_TIME_LIMITS.mainThinking}s / 作答 {MOCK_TIME_LIMITS.mainAnswering}s</span>
                   <span>追问：思考 {MOCK_TIME_LIMITS.followupThinking}s / 作答 {MOCK_TIME_LIMITS.followupAnswering}s</span>
-                  <small>超出建议时长只显示提醒，不强制提交或结束。离开页面后计时继续，可以回来接着答。</small>
+                  <small>超出建议时长只显示提醒，不强制提交或结束。计时按当前浏览器时间计算；离开后回来，会按已保存的时间戳接着累计。</small>
                 </div>
               </aside>
             </div>
@@ -272,7 +269,7 @@ export default function MockHomePage() {
               <div className="mock-history-list">
                 {sessions.map((s) => {
                   const completed = s.status === "completed";
-                  const href = completed ? `/interview/mock/${s.id}/review` : `/interview/mock/${s.id}`;
+                  const href = completed ? mockReviewHref(s.id) : mockSessionHref(s.id);
                   return (
                     <Link key={s.id} href={href} className="mock-history-row">
                       <span className={`history-mode-icon ${s.mode}`}>
