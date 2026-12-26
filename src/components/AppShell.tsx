@@ -22,6 +22,7 @@ import {
   type LucideIcon,
 } from "lucide-react";
 import { createClient } from "@/lib/supabase/client";
+import { bottomActive, isActive } from "@/lib/nav-active";
 import { BrandMark } from "./BrandMark";
 import ToastHost, { notifyToast } from "./ToastHost";
 
@@ -67,27 +68,6 @@ const BOTTOM_NAV: { label: string; href: string; icon: LucideIcon }[] = [
   { label: "口语", href: "/speaking", icon: Mic },
   { label: "面试", href: "/interview", icon: ListChecks },
 ];
-
-function isActive(href: string, pathname: string): boolean {
-  if (href === "/dashboard") return pathname === "/dashboard";
-  if (href === "/textbook") return pathname === "/textbook" || pathname.startsWith("/search");
-  if (href === "/textbook/notes") return pathname === "/textbook/notes" || pathname.startsWith("/textbook/notes/");
-  if (href === "/textbook/review") return pathname.startsWith("/textbook/review");
-  if (href === "/literature") return pathname === "/literature";
-  if (href === "/speaking") return pathname === "/speaking";
-  if (href === "/expressions") return pathname === "/expressions";
-  if (href === "/interview") return pathname === "/interview" || pathname === "/interview/import";
-  if (href === "/interview/mistakes") return pathname.startsWith("/interview/mistakes");
-  if (href === "/interview/mock") return pathname.startsWith("/interview/mock");
-  return pathname.startsWith(href);
-}
-
-function bottomActive(href: string, pathname: string): boolean {
-  if (href === "/textbook") return pathname.startsWith("/textbook") || pathname.startsWith("/search");
-  if (href === "/speaking") return pathname.startsWith("/speaking") || pathname.startsWith("/expressions");
-  if (href === "/interview") return pathname.startsWith("/interview");
-  return pathname.startsWith(href);
-}
 
 export default function AppShell({ userEmail, children }: { userEmail: string; children: ReactNode }) {
   const pathname = usePathname();

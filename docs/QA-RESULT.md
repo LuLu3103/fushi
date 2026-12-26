@@ -168,3 +168,41 @@
 - 3000 端口仍由 PID 37772 监听；`GET http://127.0.0.1:3000/login` 返回 HTTP 200；未重新 build/重启/部署。
 - 本轮未发现备份相关产品 bug，未改源码，因此未执行构建；仅运行了 `npx tsc --noEmit`（退出 0）与 `npm test`（8 个测试文件 / 139 项全部通过）。最终 `git status --short` 为空；本轮提交 `test: 记录备份恢复迭代验收`（仅 docs，未 push）。
 - 限制：本轮只填充了 4 张关键表，`flashcard_reviews`、口语/表达/模拟面试等表的恢复仍依赖此前 helper 云测试；未验证失败后回滚分支；未调用真实外部 AI；未做多浏览器/移动端验收。验收环境远程 Supabase 响应偶发 20 秒以上，脚本已放宽等待；脚本曾因“已写笔记”筛选按钮也包含“写笔记”子串而改用 exact 选择器，以及按 UA 实际文案修正 AI 保存成功提示匹配，均非产品缺陷。
+
+## 2026-12-27 静态导出验收（基础流程）
+
+日期：2026-12-27（Asia/Shanghai）。范围：纯静态导出站点（`output: "export"`、`trailingSlash: true`，未设置 `NEXT_PUBLIC_BASE_PATH`）的预览服务、登录/路由守卫、教材搜索与段落连续性、正文高亮、章节笔记、文献打卡、PDF 签名链接、备份导出/覆盖恢复、0006 历史文献 RPC 恢复。基线提交 `a189b01`；云端 Supabase 已应用 0001–0006。QA 用户 `staticqa-1798306490334@example.org`（`email_confirm:true`）由 service role admin API 创建，仅通过真实 `/login/` 表单登录；脚本用 `node --env-file=.env.local` 读取环境变量，未打印或保存任何密钥；未 push、未部署。验收后该用户已删除。
+
+### 静态预览服务与构建校验
+
+- 新增 `scripts/serve-static.mjs`：零依赖 Node `http` 静态服务器，只服务 `out/`；支持目录 `index.html`、`/login` 与 `/login/` 同时 200、正确 MIME（含 Next RSC 的 `.txt`）、`404.html`/404 状态；对 `..`、编码后的 `%2e%2e`、反斜杠等越界路径一律 404；`PORT` 默认 3000。`package.json` 的 `start` 改为 `node scripts/serve-static.mjs`，`build`/`dev`/`test` 等未动。
+- 静态服务运行：`http://127.0.0.1:3000`，PID 39172（验收后保留运行）。`GET /`、`GET /login`、`GET /textbook/notes/` 均为 `200 text/html; charset=utf-8`；`GET /dashboard/` 200；`GET /dashboard/index.txt` 为 `200 text/plain`；未知路径返回 404 页面；`/%2e%2e/package.json`、`/..%2fpackage.json`、`/..%5cpackage.json` 均为 404。
+- `npx tsc --noEmit`：退出 0。
+- `npm test`：**14 个测试文件 / 202 项全部通过**（基线 13 / 191；本轮新增 `tests/app-shell-nav.test.ts` 11 项）。
+- `npm run build`：退出 0（Next.js 15.5.31；Generating static pages 21/21；Exporting 2/2）。`out/` 含 17 个 `index.html` 页面、`404.html`、`.nojekyll`，共 143 个文件；无 `out/api`，`src/app/api` 目录已移除（无 API 路由文件）。
+- `src/` 中无实际 `/api/` 内部引用（仅第三方地址 `https://open.bigmodel.cn/api/paas/v4` 与一条注释中的旧路径）；无 `@/lib/supabase/server` 引用。
+
+### 浏览器 E2E（76/76 检查通过）
+
+环境：系统 Chrome 159（headless，`playwright-core` 临时安装于 `_qa_tmp`，未改 `package.json`/lock），视口 1440×1000。全流程 `console error = 0`、`pageerror = 0`；站点自有请求（Supabase 除外）无 4xx/5xx、无失败。
+
+1. **认证守卫与路由**：未登录直接 `GET /dashboard/` 为 200，客户端落到 `/login/?next=%2Fdashboard%2F`，期间无应用外壳、无“今日任务”受保护内容；根路径 `/` 返回 200 后经客户端 `/dashboard/` 同样落到登录页。填写 `/login/` 表单真实登录后回到 `/dashboard/` 并加载“今日任务”。侧栏 11 个链接逐个点击均可到达、无 404、应用外壳保留、当前项 active（修复后每页 active=1）；刷新 `/settings/` 保持登录。
+2. **搜索 / 教材 / 高亮**：`/search/?q=肿瘤标志物` 得到 36 条结果，点击含 `card=card-00264` 的结果进入 `/textbook/?section=ch-06-sec-03&card=card-00264`；正文含连续“特征性存在于恶性肿瘤细胞”，无“特征性\n\n存在”。在 card-00264 选中“这些物质存在于肿瘤细胞和组织中，也可进入血液和其他体液。”→ 出现“高亮选中文字”→ 点击后出现 `mark.textbook-highlight` 与“我的高亮”，`textbook_highlights` 新增 1 行且 quote 与选区逐字一致；刷新后仍在；点“移除”后 mark、列表与 DB 行均消失。
+3. **章节笔记**：`/textbook/notes/` 列出 21 章；为 `ch-01` 写入含粗体、三项列表和唯一标记 `QA-STATIC-1798306490334` 的 Markdown 并保存；DB `chapter_notes` 内容与输入逐字一致，列表显示“已写 1 / 21 章”；刷新后仍为 1 章已写，重新打开编辑器内容逐字保留。
+4. **文献打卡**：`/literature/` 记录今日文献（`静态验收文献 QA-STATIC-1798306490334` / `QA-STATIC-LIT-1798306490334`），`literature_records` 新增 1 行，`record_date=2026-12-27`、`is_makeup=false`，列表显示“已打卡”。
+5. **PDF 参考（0005）**：在教材页点“PDF 参考”打开新窗口；捕获的导航为 `/storage/v1/object/sign/textbook-pdf/ch-06.pdf?token=…`（含 token，签名正常）。不带任何凭据对签名 URL 发起匿名 GET：**HTTP 200**，`content-type: application/pdf`，`content-length: 2079786`。登录用户可 `createSignedUrl` 且匿名可读，说明 0005 storage 读取 policy 生效。
+6. **备份导出**：设置页“导出全部学习数据”触发浏览器 Blob 下载，文件名 `fushi-backup-20261227-0136.json`（921 字节）。顶层键为 `app/exportedAt/tables/version`，`app="复试备考系统"`、`version=1`；`tables` 为 11 张表，共 2 行（`chapter_notes` 1 行含上述笔记、`textbook_highlights` 空数组但表键存在、`literature_records` 1 行）；所有行仅含白名单列，无 API Key/密码/邮箱/cookie/token 等字段，原文不含 QA 密码、service key、anon key、邮箱或 `sk-…` 模式。
+7. **覆盖恢复**：admin 删除原 `ch-01` 笔记、插入一条 `ch-02` 的多余笔记后，经 `#backup-file-input` 上传备份 → 出现“备份预览 · backup.json”“共 2 条记录，其中 2 张表非空（11 张表已检查）”；确认框未勾选时恢复按钮禁用，勾选后可用；接受 `window.confirm`（含文件名、“2 条学习记录”、不能撤销）→ 页面显示“恢复完成…共恢复 2 条记录”。DB 复核：`chapter_notes` 恢复为原 `ch-01` 且内容逐字一致、`ch-02` 多余行消失；`literature_records` 回到 2026-12-27 的原记录；11 张用户表行数全部与备份一致。
+8. **历史文献恢复（0006）**：复制备份为 `backup-history.json`，将唯一文献行的 `record_date` 改为 30 天前 **2026-11-27**、`is_makeup=false`、`makeup_note=null`，其余字段不变；经同一页面上传、预览、勾选确认、接受 confirm 后恢复成功。网络证据：浏览器向 `POST /rest/v1/rpc/restore_literature_records` 发起请求并得到 **HTTP 200、响应 `1`**；恢复期间没有直接对 `literature_records` 表执行 POST/DELETE/PATCH；DB 该行 `record_date=2026-11-27`、`is_makeup=false`、`makeup_note=null` 且 id/title 不变。刷新 `/literature/` 后记录列表显示“11.27 2026 已打卡”与原题目、文献 ID。说明 0006 的 RPC 恢复路径生效，历史日期不再被旧触发器阻断。
+
+### 修复与备注
+
+- **修复（唯一产品问题）**：`trailingSlash: true` 下 `usePathname()` 返回带尾斜杠的路径（如 `/dashboard/`），`AppShell` 的 `isActive` 精确比较使 6 个顶级侧栏项（今日首页/教材精读/文献打卡/口语练习/表达积累/刷题训练）失去 active 高亮。将导航匹配抽到纯函数 `src/lib/nav-active.ts` 并先归一化尾斜杠，`src/components/AppShell.tsx` 引用；新增 `tests/app-shell-nav.test.ts` 11 项覆盖带/不带尾斜杠、子栏目、搜索/表达归属和边界不误匹配。修复后构建并重跑 E2E：每页侧栏 active=1。
+- 其余静态化流程（根路径客户端跳转、登录守卫与 `next` 回跳、`Link` 客户端导航、RSC `.txt` 请求、Blob 下载、浏览器端备份/RLS、PDF 客户端签名、storage policy、0006 RPC）均按预期工作，无需改动。
+- 验收脚本备注（非产品缺陷）：① 早期构建两次卡在 Next 清理 `.next` 阶段，原因是被进程占用的日志文件放在 `.next/` 下导致 Windows 无法删除；日志改放 `_qa_tmp` 后构建正常（后续构建请勿把打开中的日志放入 `.next/`）。② 程序化“滚动 + 立即选字”会被页面的 scroll 清除选区浮层，真实用户先滚动后选字不受影响；脚本改为先滚动等待再选字。③ 首次 PDF 捕获抓到 `createSignedUrl` 的 POST 而非新窗口带 `token` 的 GET，修正捕获后匿名 GET 通过；文献页初读早于 Supabase 查询完成，等记录卡片出现后再断言。
+
+### 清理、提交与限制
+
+- QA 用户已用 `admin.deleteUser` 删除，admin `getUserById` 不再返回该用户；按 user id 查询 11 张用户表行数全部为 0（`chapter_notes、flashcards、flashcard_reviews、textbook_highlights、literature_records、speaking_attempts、expressions、interview_questions、interview_progress、mock_sessions、mock_session_questions`）。`_qa_tmp`（playwright-core、脚本、备份、截图、日志）已删除；保留 `out/`、`node_modules/`、`教材/derived`、`.env.local`、`.next/`。3000 端口静态服务保留运行，最终 PID 39172（`GET /login`、`GET /textbook/notes/` 均 200）。
+- 本地提交 `test: 验收静态站点基础流程`（仅本轮文件，未 push、未部署）；提交后 `git status --short` 为空。
+- 限制：本轮未验收浏览器直连 AI 服务与 mock 面试（下一轮进行）；未构建/验收带 `NEXT_PUBLIC_BASE_PATH` 的子路径部署；未走备份恢复失败回滚分支；仅系统 Chrome headless 单浏览器。
