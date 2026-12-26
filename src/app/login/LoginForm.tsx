@@ -6,6 +6,22 @@ import { ArrowRight, Eye, EyeOff, KeyRound, LockKeyhole, Mail, ShieldCheck } fro
 import { createClient } from "@/lib/supabase/client";
 import { Spinner } from "@/components/ui";
 
+const DEFAULT_NEXT_PATH = "/dashboard";
+
+/**
+ * 登录后的回跳地址只允许站内绝对路径：以单个 "/" 开头、不以 "//" 开头，
+ * 且不含反斜杠或控制字符（避免被浏览器归一化成外部地址）。其余情况回到首页。
+ */
+export function sanitizeNextPath(raw: string | null | undefined): string {
+  if (!raw || !raw.startsWith("/") || raw.startsWith("//")) return DEFAULT_NEXT_PATH;
+  if (raw.includes("\\") || /[\u0000-\u001f\u007f]/.test(raw)) return DEFAULT_NEXT_PATH;
+  // 登录页自身不作为回跳目标，避免登录成功后停在原地。
+  if (raw === "/login" || raw.startsWith("/login?") || raw.startsWith("/login/") || raw.startsWith("/login#")) {
+    return DEFAULT_NEXT_PATH;
+  }
+  return raw;
+}
+
 export default function LoginForm({
   configured,
   nextPath,
@@ -43,10 +59,10 @@ export default function LoginForm({
         setBusy(false);
         return;
       }
-      router.replace(nextPath);
-      router.refresh();
+      // 静态站点没有服务端会话：登录后由受限外壳在浏览器端校验会话，这里只做站内跳转。
+      router.replace(sanitizeNextPath(nextPath));
     } catch {
-      setError("登录请求没有发出。请检查网络，以及 .env.local 的 Supabase 配置。");
+      setError("登录请求没有发出。请检查网络，以及站点的 Supabase 配置后重试。");
       setBusy(false);
     }
   }
@@ -61,12 +77,12 @@ export default function LoginForm({
         <h2>先完成环境配置</h2>
         <p className="login-card-desc">
           {setupRequested ? "系统还没有检测到 Supabase 配置，所以暂时不能登录。" : "登录需要连接你的 Supabase study-project。"}
-          在项目根目录把 <code>.env.example</code> 复制为 <code>.env.local</code>，填入下方变量后重启开发服务。
+          本地开发时，在项目根目录把 <code>.env.example</code> 复制为 <code>.env.local</code>，填入下方变量后重启开发服务；GitHub
+          Pages 部署时，在仓库 Settings → Secrets and variables → Actions → Variables 中配置同名变量，再重新运行部署工作流。
         </p>
         <div className="setup-code" aria-label="需要配置的环境变量">
           <span>NEXT_PUBLIC_SUPABASE_URL</span>
           <span>NEXT_PUBLIC_SUPABASE_ANON_KEY</span>
-          <span>AI_API_KEY（可选）</span>
         </div>
         <div className="login-setup-steps">
           <p><b>1</b> 按 README 创建数据库表并导入内容</p>
@@ -74,7 +90,8 @@ export default function LoginForm({
           <p><b>3</b> 回到这里，用同一个账号登录</p>
         </div>
         <p className="login-note">
-          配置只保存在本地环境变量中，不会提交到 GitHub。AI 服务是可选配置，登录后也可在“设置”页选择服务商并填写 AI_API_KEY，无需写入环境变量。
+          静态站点在构建时读取 NEXT_PUBLIC_* 变量，修改配置后需要重新构建发布；这些公开变量会写入静态产物，切勿填入 SERVICE ROLE 等密钥。AI
+          服务是可选配置，登录后可在“设置”页选择服务商并填写自己的 API Key，无需写入环境变量。
         </p>
       </div>
     );
@@ -144,7 +161,7 @@ export default function LoginForm({
           </div>
         ) : null}
 
-        <button type="submit" className="btn btn-primary btn-lg login-submit" disabled={busy}>
+        <button type="submit" className="btn btn-primary btn-lg login-submit" disabled={busy || !configured}>
           {busy ? (
             <>
               <Spinner /> 正在进入你的空间…

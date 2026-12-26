@@ -1,18 +1,11 @@
 import type { ReactNode } from "react";
-import { redirect } from "next/navigation";
-import AppShell from "@/components/AppShell";
-import { createClient } from "@/lib/supabase/server";
-import { readyPublicSupabaseEnv } from "@/lib/supabase/env";
+import AuthGate from "@/components/AuthGate";
 
-export const dynamic = "force-dynamic";
-
-export default async function ProtectedLayout({ children }: { children: ReactNode }) {
-  if (!readyPublicSupabaseEnv()) redirect("/login?setup=1");
-  const supabase = await createClient();
-  const {
-    data: { user },
-  } = await supabase.auth.getUser();
-  if (!user) redirect("/login");
-
-  return <AppShell userEmail={user.email || "个人学习者"}>{children}</AppShell>;
+/**
+ * 静态导出后没有服务端会话：受限外壳改由浏览器端 AuthGate 校验。
+ * 未配置公开 Supabase 环境变量时去登录页的配置提示，未登录时去登录页；
+ * 数据权限仍由 Supabase RLS 保证。
+ */
+export default function ProtectedLayout({ children }: { children: ReactNode }) {
+  return <AuthGate>{children}</AuthGate>;
 }
