@@ -21,11 +21,11 @@ import {
   BACKUP_MAX_BYTES,
   BACKUP_MAX_MB,
   BACKUP_TABLES,
-  formatExportFilename,
   parseBackupText,
   type BackupPayload,
   type BackupSummary,
 } from "@/lib/backup";
+import { exportLearningBackup, restoreLearningBackup } from "@/lib/backup-client";
 import {
   AI_BASE_URL_MAX_LENGTH,
   AI_KEY_MAX_LENGTH,
@@ -124,14 +124,6 @@ const LOCAL_AI_META: Record<
     detail: "尚未在当前浏览器保存 AI 服务配置。请在下方填写并保存；静态站点没有服务端，Key 只保存在本机浏览器。",
   },
 };
-
-function apiError(payload: unknown, fallback: string): string {
-  if (payload && typeof payload === "object" && "error" in payload) {
-    const message = (payload as { error?: unknown }).error;
-    if (typeof message === "string" && message.trim()) return message;
-  }
-  return fallback;
-}
 
 export default function SettingsPage() {
   const [status, setStatus] = useState<AIClientConfigStatus | null>(null);
@@ -271,15 +263,10 @@ export default function SettingsPage() {
     setBackupError("");
     setBackupSuccess("");
     try {
-      const response = await fetch("/api/settings/backup", { method: "GET", cache: "no-store" });
-      if (!response.ok) {
-        const payload: unknown = await response.json().catch(() => null);
-        throw new Error(apiError(payload, "导出学习数据备份失败，请稍后重试。"));
-      }
-      const blob = await response.blob();
-      const disposition = response.headers.get("Content-Disposition") ?? "";
-      const matched = /filename="([A-Za-z0-9._-]+)"/i.exec(disposition);
-      const filename = matched?.[1] ?? formatExportFilename(new Date());
+      // 纯静态模式：浏览器用当前登录会话（JWT + RLS）读取 11 张表并生成与旧接口一致的 JSON 文本。
+      const exported = await exportLearningBackup();
+      const blob = new Blob([exported.json], { type: "application/json; charset=utf-8" });
+      const filename = exported.filename;
       const url = URL.createObjectURL(blob);
       try {
         const link = document.createElement("a");
@@ -345,19 +332,10 @@ export default function SettingsPage() {
     setBackupError("");
     setBackupSuccess("");
     try {
-      const response = await fetch("/api/settings/backup", {
-        method: "POST",
-        headers: { "Content-Type": "application/json" },
-        body: JSON.stringify(preview.payload),
-      });
-      const payload: unknown = await response.json().catch(() => null);
-      if (!response.ok) throw new Error(apiError(payload, "导入学习数据备份失败，请稍后重试。"));
-      const totalRows =
-        payload &&
-        typeof payload === "object" &&
-        typeof (payload as { totalRows?: unknown }).totalRows === "number"
-          ? (payload as { totalRows: number }).totalRows
-          : preview.summary.totalRows;
+      // 纯静态模式：浏览器内完成快照、预检、覆盖恢复与失败回滚；文献打卡通过受控数据库 RPC 恢复。
+      const outcome = await restoreLearningBackup(preview.payload);
+      if (!outcome.ok) throw new Error(outcome.error);
+      const totalRows = outcome.totalRows;
       const message = `恢复完成：已按备份覆盖当前账号的学习数据，共恢复 ${totalRows} 条记录。AI 服务配置未受影响。`;
       setBackupSuccess(message);
       setBackupPreview(null);
@@ -616,7 +594,8 @@ export default function SettingsPage() {
             </h2>
             <p className="section-subtitle">
               导出当前账号的全部学习数据为一个 JSON 文件；也可以选择由本系统导出的备份文件，先预览、确认后再覆盖恢复。
-              备份不含 API Key、cookie、密码/登录凭据、共享教材、口语题库、内置面试题库或他人的数据。
+              备份与恢复都在当前浏览器中通过你的登录会话（JWT + RLS）直接访问数据库，不需要本站服务端。
+              备份不含 API Key、cookie、密码/登录凭据、共享教材、口语题库、内置面试题库或他人的数据；AI 配置另行保存在当前浏览器的 localStorage 中，不随备份导出。
             </p>
           </div>
           <Tag tone="green">仅当前账号</Tag>
@@ -654,7 +633,7 @@ export default function SettingsPage() {
               导入恢复
             </h3>
             <p style={BACKUP_COPY_STYLE}>
-              选择本系统导出的 JSON 备份文件。读取后只在本机预览，不会立即改动数据；勾选确认并在弹窗中再次确认后，才会提交服务端覆盖恢复。
+              选择本系统导出的 JSON 备份文件。读取后只在本机预览，不会立即改动数据；勾选确认并在弹窗中再次确认后，才会通过当前登录会话在浏览器中提交覆盖恢复。
             </p>
             <input
               ref={backupFileRef}
@@ -739,7 +718,8 @@ export default function SettingsPage() {
 
             <Notice className="settings-feedback" tone="neutral">
               导入会覆盖当前账号的学习数据（含记录 ID 与关联关系），建议先导出当前备份。备份中的 user_id / owner_id
-              会被忽略，所有记录一律归属当前登录账号；AI 服务配置（API Key、Base URL、模型）与登录状态不会被修改。
+              会被忽略，所有记录一律归属当前登录账号；其它 10 张表通过当前账号的 RLS 权限写入，文献打卡通过受控数据库函数整表恢复。
+              AI 服务配置（API Key、Base URL、模型）与登录状态不会被修改。
             </Notice>
 
             <label
@@ -791,8 +771,11 @@ export default function SettingsPage() {
 
         <p className="hint" style={{ marginTop: 14 }}>
           <strong>备份不包含：</strong>API Key、cookie、密码或登录凭据、共享教材、口语题库、内置面试题库，以及其他账号的数据。
+          AI 服务配置（API Key、Base URL、模型）单独保存在当前浏览器的 localStorage 中，不随备份导出，也不会被恢复操作修改或清除。
           恢复采用“先抓取当前完整快照，再覆盖写入；失败时自动用快照回滚”的补偿机制，并非数据库事务；回滚也失败时会明确提示当前数据可能不完整。
-          历史文献打卡（含原有的补卡标记）可以原样恢复；恢复需要服务端配置 SUPABASE_SERVICE_ROLE_KEY，未配置时会在改动任何数据前停止。
+          恢复由当前登录会话在浏览器中经 RLS 直连数据库完成，不使用 service role Key。
+          历史文献打卡（含原有的补卡标记）通过受控数据库函数 <code>restore_literature_records</code> 整表原子恢复，可恢复超过 7 天的历史记录，不放松普通打卡/补卡规则；
+          首次使用前请由管理员在 Supabase 执行 <code>supabase/migrations/202612270006_literature_restore_rpc.sql</code> 迁移，未执行时恢复会在文献打卡阶段失败并提示，已改动的其它表会按快照回滚。
           恢复期间请勿在其他页面并发写入，以免回滚快照时覆盖这些新改动。
         </p>
       </section>

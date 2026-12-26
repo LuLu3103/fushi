@@ -1,8 +1,9 @@
 /**
  * 学习数据备份的共享格式、校验与摘要。
  *
- * 这个模块会被设置页（浏览器）和服务端 API 同时使用，因此不能 import "server-only"、
- * Supabase 服务端客户端、环境变量或任何密钥；也不做任何网络/数据库访问。
+ * 这个模块只包含备份格式/校验/摘要等纯逻辑，会被设置页、浏览器备份客户端（backup-client.ts）
+ * 和测试共同使用，因此不能 import "server-only"、Supabase 客户端、环境变量或任何密钥；
+ * 也不做任何网络/数据库访问。
  *
  * 备份表清单与字段以 supabase/migrations/202612260001_init.sql 与
  * 202612260003_textbook_highlights.sql 为准；新增数据库列时需要同步更新这里。
@@ -476,9 +477,9 @@ function validateRows(def: BackupTableDefinition, rows: BackupRow[]): string | n
 
 /**
  * 校验任意 JSON 值是否为可导入的完整版本 1 备份。
- * 只做纯格式/类型/表内唯一性/表间引用校验；数据库引用由服务端继续预检。
- * 文献打卡的触发器规则不再在恢复前阻断（202612260004 起服务端用 service_role
- * 的专用恢复路径写入历史文献记录）。错误信息不回显字段内容，只说明位置与原因。
+ * 只做纯格式/类型/表内唯一性/表间引用校验；数据库引用由浏览器备份客户端继续预检。
+ * 文献打卡的触发器规则不再在恢复前阻断（202612270006 起浏览器通过受控的
+ * restore_literature_records RPC 写入历史文献记录）。错误信息不回显字段内容，只说明位置与原因。
  */
 export function validateBackupPayload(input: unknown): BackupValidationResult {
   if (!isPlainObject(input)) return invalid("根节点必须是 JSON 对象。");
@@ -642,11 +643,11 @@ export function formatExportFilename(date: Date = new Date()): string {
 /**
  * 历史遗留的“文献触发器规则预检”入口，保留导出仅为了兼容设置页已有的 import。
  *
- * 202612260004 起，恢复服务对 literature_records 的删除/写入/回滚使用 service role 客户端，
- * 走 validate_literature_record() 中仅 auth.role() = 'service_role' 可用的恢复路径：任意历史日期、
- * 原有 is_makeup / makeup_note 都可以原样恢复（普通用户的打卡规则并未放宽）。因此备份恢复
- * 不再因文献记录日期或补卡规则而阻断，始终返回空数组；日期格式等基础校验仍由
- * validateBackupPayload 负责。
+ * 202612270006 起，浏览器备份客户端对 literature_records 的删除/写入/回滚使用受控的
+ * restore_literature_records RPC：该函数在数据库内校验 auth.uid() 并强制归属当前用户，
+ * 通过仅事务内有效的 GUC 分支恢复任意历史日期、原有 is_makeup / makeup_note（普通用户的
+ * 打卡规则并未放宽）。因此备份恢复不再因文献记录日期或补卡规则而阻断，始终返回空数组；
+ * 日期格式等基础校验仍由 validateBackupPayload 负责。
  *
  * @deprecated 备份恢复不再做文献触发器规则预检；新代码不要依赖该函数。
  */
