@@ -9,6 +9,7 @@ import SpeakingFeedbackView, { ReferenceAnswerBlock } from "@/components/Speakin
 import { notifyToast } from "@/components/ToastHost";
 import { EmptyState, InlineError, LoadingBlock, PageHeader, Spinner } from "@/components/ui";
 import { createClient } from "@/lib/supabase/client";
+import { requestSpeakingFeedback } from "@/lib/client-ai";
 import { SPEAKING_CATEGORIES } from "@/lib/constants";
 import { formatZhDateTime } from "@/lib/study";
 import type { SpeakingAttempt, SpeakingQuestion } from "@/lib/types";
@@ -112,16 +113,10 @@ export default function SpeakingPage() {
     }
     setSubmitting(true);
     try {
-      const response = await fetch("/api/ai/speaking", {
-        method: "POST",
-        headers: { "Content-Type": "application/json" },
-        body: JSON.stringify({ questionId: selected.id, answer: clean }),
-      });
-      const data = (await response.json().catch(() => ({}))) as { attempt?: SpeakingAttempt; mock?: boolean; error?: string };
-      if (!response.ok || !data.attempt) throw new Error(data.error || "生成反馈失败，请稍后重试。");
+      const data = await requestSpeakingFeedback(selected.id, clean);
       setLastAttempt(data.attempt);
       setLastMock(Boolean(data.mock));
-      setAttempts((prev) => [data.attempt!, ...prev].slice(0, 150));
+      setAttempts((prev) => [data.attempt, ...prev].slice(0, 150));
       notifyToast("反馈已生成，并保存到练习记录。", "success");
     } catch (err) {
       setSubmitError(messageOf(err));

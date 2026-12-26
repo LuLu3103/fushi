@@ -16,7 +16,7 @@ import {
   Upload,
 } from "lucide-react";
 import { notifyToast } from "@/components/ToastHost";
-import { InlineError, LoadingBlock, Notice, PageHeader, Tag } from "@/components/ui";
+import { LoadingBlock, Notice, PageHeader, Tag } from "@/components/ui";
 import {
   BACKUP_MAX_BYTES,
   BACKUP_MAX_MB,
@@ -39,16 +39,15 @@ import {
   validateModelInput,
   type AIProviderPresetId,
 } from "@/lib/ai-config";
+import {
+  AI_CONFIG_STORAGE_KEY,
+  clearAIConfig,
+  getAIConfigStatus,
+  saveAIConfig,
+  type AIClientConfigStatus,
+} from "@/lib/client-ai";
 import { formatZhDateTime } from "@/lib/study";
 
-type AISource = "mock" | "env" | "cookie" | "none";
-type AIStatus = {
-  configured: boolean;
-  source: AISource;
-  baseUrl: string;
-  model: string;
-  hasSavedKey: boolean;
-};
 type Feedback = { tone: "success" | "error"; text: string };
 type BackupPreview = {
   fileName: string;
@@ -110,61 +109,21 @@ const BACKUP_COUNT_CELL_STYLE: CSSProperties = {
   fontSize: 12,
 };
 
-const SOURCE_META: Record<
-  AISource,
-  { label: string; tone: "green" | "amber" | "muted"; detail: string }
+const LOCAL_AI_META: Record<
+  "configured" | "none",
+  { label: string; tone: "green" | "muted"; detail: string }
 > = {
-  env: {
-    label: "环境变量",
+  configured: {
+    label: "当前浏览器已配置",
     tone: "green",
-    detail: "服务端已配置 AI_API_KEY（或兼容的 DEEPSEEK_API_KEY），优先于当前浏览器保存的配置。",
-  },
-  cookie: {
-    label: "站内配置",
-    tone: "green",
-    detail: "当前使用当前浏览器保存的加密服务商配置；下一次 AI 请求会由服务端解密并使用。",
-  },
-  mock: {
-    label: "演示模式",
-    tone: "amber",
-    detail: "AI_MOCK_RESPONSES=true，当前返回演示反馈，不会调用真实 AI，也不需要 Key。",
+    detail: "AI 配置保存在此浏览器的 localStorage 中；请求会由浏览器直接发往下方 Base URL 对应的服务商。",
   },
   none: {
     label: "未配置",
     tone: "muted",
-    detail: "尚未检测到可用的 AI 服务 Key。请在下方填写服务商配置，或由服务端配置 AI_API_KEY。",
+    detail: "尚未在当前浏览器保存 AI 服务配置。请在下方填写并保存；静态站点没有服务端，Key 只保存在本机浏览器。",
   },
 };
-
-function isAISource(value: unknown): value is AISource {
-  return value === "mock" || value === "env" || value === "cookie" || value === "none";
-}
-
-function parseStatus(payload: unknown): AIStatus | null {
-  if (!payload || typeof payload !== "object") return null;
-  const candidate = payload as {
-    configured?: unknown;
-    source?: unknown;
-    baseUrl?: unknown;
-    model?: unknown;
-    hasSavedKey?: unknown;
-  };
-  if (
-    typeof candidate.configured !== "boolean" ||
-    !isAISource(candidate.source) ||
-    typeof candidate.baseUrl !== "string" ||
-    typeof candidate.model !== "string"
-  ) {
-    return null;
-  }
-  return {
-    configured: candidate.configured,
-    source: candidate.source,
-    baseUrl: candidate.baseUrl,
-    model: candidate.model,
-    hasSavedKey: typeof candidate.hasSavedKey === "boolean" ? candidate.hasSavedKey : false,
-  };
-}
 
 function apiError(payload: unknown, fallback: string): string {
   if (payload && typeof payload === "object" && "error" in payload) {
@@ -174,19 +133,9 @@ function apiError(payload: unknown, fallback: string): string {
   return fallback;
 }
 
-async function fetchStatus(): Promise<AIStatus> {
-  const response = await fetch("/api/settings/ai-key", { method: "GET", cache: "no-store" });
-  const payload: unknown = await response.json().catch(() => null);
-  if (!response.ok) throw new Error(apiError(payload, "读取 AI 配置状态失败，请稍后重试。"));
-  const status = parseStatus(payload);
-  if (!status) throw new Error("服务端返回的配置状态格式不正确。");
-  return status;
-}
-
 export default function SettingsPage() {
-  const [status, setStatus] = useState<AIStatus | null>(null);
+  const [status, setStatus] = useState<AIClientConfigStatus | null>(null);
   const [loading, setLoading] = useState(true);
-  const [loadError, setLoadError] = useState("");
   const [provider, setProvider] = useState<AIProviderPresetId>("deepseek");
   const [baseUrl, setBaseUrl] = useState(DEFAULT_AI_BASE_URL);
   const [model, setModel] = useState(DEFAULT_AI_MODEL);
@@ -204,50 +153,22 @@ export default function SettingsPage() {
   const [backupSuccess, setBackupSuccess] = useState("");
 
   useEffect(() => {
-    let active = true;
-    setLoading(true);
-    fetchStatus()
-      .then((next) => {
-        if (!active) return;
-        setStatus(next);
-        setBaseUrl(next.baseUrl);
-        setModel(next.model);
-        setProvider(presetIdForBaseUrl(next.baseUrl));
-        setLoadError("");
-      })
-      .catch((error: unknown) => {
-        if (!active) return;
-        setLoadError(error instanceof Error ? error.message : "读取 AI 配置状态失败，请稍后重试。");
-      })
-      .finally(() => {
-        if (active) setLoading(false);
-      });
-    return () => {
-      active = false;
-    };
+    const next = getAIConfigStatus();
+    setStatus(next);
+    setBaseUrl(next.baseUrl);
+    setModel(next.model);
+    setProvider(next.provider);
+    setLoading(false);
   }, []);
 
-  /** 重新 GET 配置状态并同步表单为当前生效的 baseUrl/model。 */
-  async function refreshStatus(): Promise<AIStatus | null> {
-    try {
-      const next = await fetchStatus();
-      setStatus(next);
-      setBaseUrl(next.baseUrl);
-      setModel(next.model);
-      setProvider(presetIdForBaseUrl(next.baseUrl));
-      setLoadError("");
-      return next;
-    } catch (error) {
-      setLoadError(error instanceof Error ? error.message : "读取 AI 配置状态失败，请稍后重试。");
-      return null;
-    }
-  }
-
-  async function retryLoad() {
-    if (loading) return;
-    setLoading(true);
-    await refreshStatus();
-    setLoading(false);
+  /** 重新读取当前浏览器的 AI 配置并同步表单；配置只存在 localStorage，不需要请求服务端。 */
+  function refreshStatus(): AIClientConfigStatus {
+    const next = getAIConfigStatus();
+    setStatus(next);
+    setBaseUrl(next.baseUrl);
+    setModel(next.model);
+    setProvider(next.provider);
+    return next;
   }
 
   function handleProviderChange(value: string) {
@@ -286,43 +207,23 @@ export default function SettingsPage() {
     if (!keyOmitted) {
       const keyResult = validateApiKeyInput(apiKey);
       if (!keyResult.ok) return showError(keyResult.error);
-    } else if (!status?.hasSavedKey) {
+    } else if (!status?.hasKey) {
       return showError("请填写 API Key：长度 8–300 个字符，且不能包含空格或换行。");
     }
 
     setSaving(true);
     try {
-      const requestBody: { apiKey?: string; baseUrl: string; model: string } = {
+      saveAIConfig({
+        apiKey: keyOmitted ? null : apiKey,
         baseUrl: baseResult.value,
         model: modelResult.value,
-      };
-      if (!keyOmitted) requestBody.apiKey = apiKey;
-      const response = await fetch("/api/settings/ai-key", {
-        method: "POST",
-        headers: { "Content-Type": "application/json" },
-        body: JSON.stringify(requestBody),
       });
-      const payload: unknown = await response.json().catch(() => null);
-      if (!response.ok) throw new Error(apiError(payload, "保存 AI 配置失败，请稍后重试。"));
-      const returnedStatus = parseStatus(payload);
-      if (returnedStatus) setStatus(returnedStatus);
       setApiKey("");
       setShowKey(false);
-      const refreshed = await refreshStatus();
-      if (refreshed) {
-        const message =
-          refreshed.source === "env"
-            ? "站内 AI 配置已加密保存到当前浏览器；当前仍由服务端环境变量优先。"
-            : refreshed.source === "mock"
-              ? "站内 AI 配置已加密保存到当前浏览器；当前为演示模式，不会调用真实 AI。"
-              : "AI 服务配置已保存到当前浏览器。";
-        setFeedback({ tone: "success", text: message });
-        notifyToast(message, "success");
-      } else {
-        const message = "AI 配置已保存，但刷新配置状态失败，请点击“重新读取”。";
-        setFeedback({ tone: "error", text: message });
-        notifyToast(message, "info");
-      }
+      refreshStatus();
+      const message = "AI 服务配置已保存到当前浏览器（localStorage）。";
+      setFeedback({ tone: "success", text: message });
+      notifyToast(message, "success");
     } catch (error) {
       const message = error instanceof Error ? error.message : "保存 AI 配置失败，请稍后重试。";
       setFeedback({ tone: "error", text: message });
@@ -337,28 +238,13 @@ export default function SettingsPage() {
     setFeedback(null);
     setClearing(true);
     try {
-      const response = await fetch("/api/settings/ai-key", { method: "DELETE" });
-      const payload: unknown = await response.json().catch(() => null);
-      if (!response.ok) throw new Error(apiError(payload, "清除 AI 配置失败，请稍后重试。"));
-      const returnedStatus = parseStatus(payload);
-      if (returnedStatus) setStatus(returnedStatus);
+      clearAIConfig();
       setApiKey("");
       setShowKey(false);
-      const refreshed = await refreshStatus();
-      if (refreshed) {
-        const message =
-          refreshed.source === "env"
-            ? "已清除当前浏览器保存的 AI 配置与 API Key；服务端环境变量仍然生效。"
-            : refreshed.source === "mock"
-              ? "已清除当前浏览器保存的 AI 配置与 API Key；当前为演示模式。"
-              : "已清除当前浏览器保存的 AI 配置与 API Key。";
-        setFeedback({ tone: "success", text: message });
-        notifyToast(message, "success");
-      } else {
-        const message = "已清除当前浏览器保存的 AI 配置，但刷新配置状态失败，请点击“重新读取”。";
-        setFeedback({ tone: "error", text: message });
-        notifyToast(message, "info");
-      }
+      refreshStatus();
+      const message = "已清除当前浏览器保存的 AI 配置与 API Key。";
+      setFeedback({ tone: "success", text: message });
+      notifyToast(message, "success");
     } catch (error) {
       const message = error instanceof Error ? error.message : "清除 AI 配置失败，请稍后重试。";
       setFeedback({ tone: "error", text: message });
@@ -488,16 +374,16 @@ export default function SettingsPage() {
     }
   }
 
-  const meta = status ? SOURCE_META[status.source] : null;
+  const meta = status ? LOCAL_AI_META[status.configured ? "configured" : "none"] : null;
   const busy = saving || clearing;
-  const hasSavedKey = Boolean(status?.hasSavedKey);
+  const hasSavedKey = Boolean(status?.hasKey);
 
   return (
     <div>
       <PageHeader
         kicker="SYSTEM · SETTINGS"
         title="设置"
-        description="配置 OpenAI 兼容的 AI 服务（DeepSeek、OpenAI、通义千问、智谱、Kimi、硅基流动或自定义），查看当前生效的配置来源；也可在下方导出或恢复当前账号的学习数据。"
+        description="配置 OpenAI 兼容的 AI 服务（DeepSeek、OpenAI、通义千问、智谱、Kimi、硅基流动或自定义）。AI 配置只保存在当前浏览器（localStorage），请求会直接从浏览器发往服务商；也可在下方导出或恢复当前账号的学习数据。"
         actions={
           <Link href="/speaking" className="btn btn-secondary">
             打开口语练习测试
@@ -516,7 +402,7 @@ export default function SettingsPage() {
               </h2>
               <p className="section-subtitle">
                 选择服务商预设或自行填写 Base URL 与模型；预设只填充地址与模型名，实际可用模型以服务商为准。
-                API Key 只提交给本站服务端，已有 Key 不会在页面回显。
+                当前保存在此浏览器（localStorage）。静态站点没有服务端：API Key 只保存在当前浏览器，请求会直接从浏览器发往你填写的服务商，请只在个人设备使用；已有 Key 不会在页面回显。
               </p>
             </div>
             {meta ? <Tag tone={meta.tone}>{meta.label}</Tag> : null}
@@ -530,21 +416,12 @@ export default function SettingsPage() {
                 <KeyRound size={18} strokeWidth={1.8} />
               </span>
               <div>
-                <strong>当前生效：{meta.label}</strong>
+                <strong>当前状态：{meta.label}</strong>
                 <p>{meta.detail}</p>
                 <p>
                   当前 Base URL：{status.baseUrl}；模型：{status.model}
                 </p>
               </div>
-            </div>
-          ) : null}
-
-          {loadError ? (
-            <div className="settings-loaderror">
-              <InlineError>{loadError}</InlineError>
-              <button type="button" className="btn btn-secondary btn-sm" onClick={retryLoad} disabled={loading}>
-                {loading ? "正在读取…" : "重新读取"}
-              </button>
             </div>
           ) : null}
 
@@ -659,15 +536,15 @@ export default function SettingsPage() {
               </div>
               <p className="hint" id="ai-api-key-hint">
                 {hasSavedKey
-                  ? "当前浏览器已保存 API Key，留空保持不变；填写新 Key 会覆盖旧 Key。"
-                  : "长度 8–300 个字符，不能包含空格或换行。Key 只保存在当前浏览器的加密 HttpOnly cookie 中，不会在页面回显。"}
+                  ? "当前浏览器已保存 API Key（仅保存在本机 localStorage），留空保持不变；填写新 Key 会覆盖旧 Key，旧 Key 不会回显。"
+                  : "长度 8–300 个字符，不能包含空格或换行。Key 只保存在当前浏览器的 localStorage 中，不会在页面回显，也不会发送给本站服务端。"}
               </p>
             </div>
 
             <div className="settings-actions">
               <button type="submit" className="btn btn-primary" disabled={busy || loading}>
                 <Save size={15} />
-                {saving ? "正在加密保存…" : "保存到当前浏览器"}
+                {saving ? "正在保存…" : "保存到当前浏览器"}
               </button>
               <button type="button" className="btn btn-danger" onClick={handleClear} disabled={busy || loading}>
                 <Trash2 size={15} />
@@ -692,34 +569,35 @@ export default function SettingsPage() {
             <li>
               <ShieldCheck size={15} />
               <span>
-                站内保存的 API Key 与 Base URL/模型配置仅保存在当前浏览器的加密 HttpOnly cookie（study_ai_key、study_ai_config）中，
-                不写入 Git 或数据库，也不保存在 localStorage。
+                当前保存在此浏览器（localStorage，键名 {AI_CONFIG_STORAGE_KEY}）：包含 API Key、Base URL 与模型。
+                本站是纯静态站点，没有服务端；这些配置不会上传到本站服务器，也不会写入 Git 或数据库。
               </span>
             </li>
             <li>
               <ShieldCheck size={15} />
               <span>
-                服务端以 SUPABASE_SERVICE_ROLE_KEY 经 HKDF-SHA256 派生加密密钥，再用 AES-256-GCM
-                加密；cookie 有效期为 30 天，仅 HTTPS 时带 Secure，本地 http 可用。
+                保存后，浏览器会直接从你的设备向你填写的 Base URL 发送请求，并把 API Key 放在 Authorization
+                请求头中。请只在个人设备使用，并只填写可信的服务商地址。
               </span>
             </li>
             <li>
               <ShieldCheck size={15} />
               <span>
-                服务端环境变量 AI_API_KEY / AI_BASE_URL / AI_MODEL 优先于站内保存的配置（同时兼容旧
-                DEEPSEEK_*）；正式部署推荐在 Vercel 环境变量设置 AI_API_KEY。
+                与 HttpOnly cookie 不同，localStorage 中的内容可被同一浏览器下的页面脚本读取。请避免在公共电脑、共享浏览器
+                或不受信任的浏览器扩展环境中保存 Key。
               </span>
             </li>
             <li>
               <ShieldCheck size={15} />
               <span>
-                清除浏览器数据或更换浏览器后需重新填写；服务端 SUPABASE_SERVICE_ROLE_KEY
-                变更后，已保存的 cookie 会失效。
+                清除浏览器数据、使用无痕模式或更换浏览器后需重新填写；API Key 不会在页面回显，使用后可在上方“清除已保存配置”。
               </span>
             </li>
             <li>
               <ShieldCheck size={15} />
-              <span>请只填写可信的服务商地址：保存后，API Key 会作为 Authorization 请求头发送给该 Base URL。</span>
+              <span>
+                部分服务商可能限制浏览器跨域（CORS）直连；若提示无法连接，请确认服务商允许浏览器直接访问，或更换其他服务商。
+              </span>
             </li>
           </ul>
         </aside>

@@ -8,6 +8,7 @@ import {
   normalizeModel,
   resolveAIConfigFromEnv,
   shouldRetryWithoutResponseFormat,
+  type AIEnvironment,
 } from "./ai-config";
 
 export class AIServiceError extends Error {
@@ -21,7 +22,7 @@ export class AIServiceError extends Error {
 
 type ChatMessage = { role: "system" | "user" | "assistant"; content: string };
 
-/** 设置页 / 环境变量解析出的完整服务商配置；只在服务端内存中使用。 */
+/** 完整服务商配置；浏览器模式下由 localStorage 配置显式传入，非浏览器环境可回退环境变量。 */
 export type AIClientConfig = { apiKey: string; baseUrl: string; model: string };
 
 /**
@@ -39,22 +40,32 @@ const AI_REQUEST_TIMEOUT_MS = 50_000;
 export const AI_NOT_CONFIGURED_MESSAGE =
   "AI 服务尚未配置：请到网站“设置”页选择服务商并填写 API Key 与 Base URL，或在服务端环境变量中配置 AI_API_KEY。";
 
-/** 仅当显式设置 AI_MOCK_RESPONSES=true 时启用；用于离线走查与自动化测试。 */
-export function useMockAI(): boolean {
-  return isMockAIEnabled(process.env);
+/**
+ * 读取服务端环境变量。静态站点的浏览器包没有 Node 的 process，且不应读取服务端私有变量：
+ * 浏览器内一律返回空对象，真实调用只使用调用方显式传入的服务商配置。
+ */
+function readServerEnv(): AIEnvironment {
+  if (typeof window !== "undefined") return {};
+  if (typeof process === "undefined" || !process.env) return {};
+  return process.env;
 }
 
-/** 兼容旧的同步环境变量判断；包含站内 cookie 的异步解析请使用 ai-key.ts 的 resolveAIConfig。 */
+/** 仅当显式设置 AI_MOCK_RESPONSES=true 时启用；用于非浏览器环境的离线走查与自动化测试。 */
+export function useMockAI(): boolean {
+  return isMockAIEnabled(readServerEnv());
+}
+
+/** 兼容旧的同步环境变量判断（仅非浏览器环境）；浏览器模式请使用 client-ai.ts 的 getAIConfigStatus。 */
 export function isAIConfigured(): boolean {
-  return resolveAIConfigFromEnv(process.env).source !== "none";
+  return resolveAIConfigFromEnv(readServerEnv()).source !== "none";
 }
 
 function resolveClientConfig(config?: AIClientConfigInput): AIClientConfig | null {
   if (typeof config === "string") {
     const apiKey = config.trim();
     if (!apiKey) return null;
-    // 旧式调用只传 apiKey 字符串：baseUrl/model 继续取服务端环境变量（旧行为）。
-    const envConfig = resolveAIConfigFromEnv(process.env);
+    // 旧式调用只传 apiKey 字符串：baseUrl/model 继续取服务端环境变量（旧行为，仅非浏览器环境）。
+    const envConfig = resolveAIConfigFromEnv(readServerEnv());
     return { apiKey, baseUrl: envConfig.baseUrl, model: envConfig.model };
   }
   if (config) {
@@ -66,7 +77,7 @@ function resolveClientConfig(config?: AIClientConfigInput): AIClientConfig | nul
       model: normalizeModel(config.model) ?? DEFAULT_AI_MODEL,
     };
   }
-  const envConfig = resolveAIConfigFromEnv(process.env);
+  const envConfig = resolveAIConfigFromEnv(readServerEnv());
   if (!envConfig.key) return null;
   return { apiKey: envConfig.key, baseUrl: envConfig.baseUrl, model: envConfig.model };
 }
@@ -170,7 +181,7 @@ export async function callAICompatible(
       console.error(`[ai] request failed with status ${response.status}`);
       if (response.status === 401) {
         throw new AIServiceError(
-          "AI 服务的 API Key 无效或已失效，请到网站“设置”页检查后重新保存，或检查服务端环境变量配置。",
+          "AI 服务的 API Key 无效或已失效，请到网站“设置”页检查后重新保存。",
           502,
         );
       }
