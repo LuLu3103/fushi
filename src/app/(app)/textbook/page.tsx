@@ -1,6 +1,7 @@
 "use client";
 
 import { useCallback, useEffect, useMemo, useRef, useState, type FormEvent } from "react";
+import { createPortal } from "react-dom";
 import { useRouter } from "next/navigation";
 import {
   BookOpen,
@@ -10,11 +11,14 @@ import {
   Download,
   ExternalLink,
   FileText,
+  Highlighter,
+  Info,
   Layers,
   NotebookPen,
   PanelLeft,
   Pencil,
   Search,
+  Trash2,
   Upload,
   X,
 } from "lucide-react";
@@ -24,9 +28,41 @@ import { notifyToast } from "@/components/ToastHost";
 import { EmptyState, InlineError, LoadingBlock, PageHeader, Spinner } from "@/components/ui";
 import { createClient } from "@/lib/supabase/client";
 import { formatZhDateTime, shanghaiDate } from "@/lib/study";
+import {
+  checkHighlightSelection,
+  findHighlightRoot,
+  isHighlightsTableMissing,
+  normalizeHighlightQuote,
+  validateHighlightQuote,
+  type TextbookHighlight,
+} from "@/lib/textbook-highlights";
 import type { TextbookCard, TextbookChapter, TextbookPart, TextbookSection } from "@/lib/types";
+import styles from "./textbook-highlights.module.css";
 
 const LAST_SECTION_KEY = "study:textbook:last-section";
+const EMPTY_HIGHLIGHTS: TextbookHighlight[] = [];
+
+type PendingHighlight =
+  | { kind: "valid"; cardId: string; quote: string; x: number; y: number; placement: "above" | "below" }
+  | { kind: "hint"; message: string; x: number; y: number; placement: "above" | "below" };
+
+function samePendingHighlight(a: PendingHighlight | null, b: PendingHighlight | null): boolean {
+  if (a === b) return true;
+  if (!a || !b) return false;
+  if (a.kind !== b.kind || a.x !== b.x || a.y !== b.y || a.placement !== b.placement) return false;
+  if (a.kind === "valid" && b.kind === "valid") return a.cardId === b.cardId && a.quote === b.quote;
+  if (a.kind === "hint" && b.kind === "hint") return a.message === b.message;
+  return false;
+}
+
+function floatingToolPoint(rect: DOMRect, width: number): { x: number; y: number; placement: "above" | "below" } {
+  const half = width / 2 + 8;
+  const maxX = Math.max(half, window.innerWidth - half);
+  const x = Math.min(Math.max(rect.left + rect.width / 2, half), maxX);
+  const placement = rect.top > 76 ? "above" : "below";
+  const y = placement === "above" ? rect.top - 10 : rect.bottom + 10;
+  return { x, y, placement };
+}
 
 function messageOf(error: unknown): string {
   if (error instanceof Error) return error.message;
@@ -62,6 +98,14 @@ export default function TextbookPage() {
   const [cardsTick, setCardsTick] = useState(0);
   const [highlightedCardId, setHighlightedCardId] = useState<string | null>(null);
   const [addingCardId, setAddingCardId] = useState<string | null>(null);
+  const [highlightsByCard, setHighlightsByCard] = useState<Record<string, TextbookHighlight[]>>({});
+  const [highlightNotice, setHighlightNotice] = useState<
+    { kind: "missing" } | { kind: "error"; message: string } | null
+  >(null);
+  const [highlightsTick, setHighlightsTick] = useState(0);
+  const [pendingHighlight, setPendingHighlight] = useState<PendingHighlight | null>(null);
+  const [savingHighlight, setSavingHighlight] = useState(false);
+  const [removingHighlightId, setRemovingHighlightId] = useState<string | null>(null);
 
   const [searchQ, setSearchQ] = useState("");
   const [pdfBusy, setPdfBusy] = useState(false);
@@ -76,6 +120,7 @@ export default function TextbookPage() {
   const [noteError, setNoteError] = useState("");
   const [noteTick, setNoteTick] = useState(0);
   const fileInputRef = useRef<HTMLInputElement | null>(null);
+  const highlightMutationVersion = useRef(0);
 
   const selectedSection = useMemo(
     () => sections.find((s) => s.id === selectedSectionId) || null,
@@ -96,6 +141,10 @@ export default function TextbookPage() {
   const treeChapters = useMemo(
     () => chapters.filter((c) => c.part_id === treePartId),
     [chapters, treePartId],
+  );
+  const sectionHighlightCount = useMemo(
+    () => cards.reduce((total, card) => total + (highlightsByCard[card.id]?.length ?? 0), 0),
+    [cards, highlightsByCard],
   );
   const dirtyNote = noteDraft !== noteSaved;
 
@@ -190,6 +239,138 @@ export default function TextbookPage() {
     };
   }, [selectedSectionId, supabase, cardsTick]);
 
+  // 教材卡片正文高亮：按当前章节的卡片加载当前用户的高亮记录。
+  // 表尚未迁移时只设置轻提示，不抛错、不 console.error，也不阻塞教材阅读。
+  useEffect(() => {
+    if (!selectedSectionId || cardsLoading || cards.length === 0) return;
+    if (cards.some((card) => card.section_id !== selectedSectionId)) return;
+    const ids = cards.map((card) => card.id);
+    let alive = true;
+    const versionAtStart = highlightMutationVersion.current;
+    (async () => {
+      try {
+        const { data, error } = await supabase
+          .from("textbook_highlights")
+          .select("*")
+          .in("card_id", ids)
+          .order("created_at", { ascending: true });
+        if (!alive) return;
+        if (error) {
+          if (versionAtStart !== highlightMutationVersion.current) return;
+          if (isHighlightsTableMissing(error)) setHighlightNotice({ kind: "missing" });
+          else setHighlightNotice({ kind: "error", message: messageOf(error) });
+          return;
+        }
+        if (versionAtStart !== highlightMutationVersion.current) {
+          // 加载期间本地已有保存/删除，重新取一次，避免旧响应覆盖新状态。
+          setHighlightsTick((value) => value + 1);
+          return;
+        }
+        const grouped: Record<string, TextbookHighlight[]> = {};
+        const idSet = new Set(ids);
+        for (const row of (data || []) as TextbookHighlight[]) {
+          if (!row || typeof row.id !== "string" || !idSet.has(row.card_id)) continue;
+          (grouped[row.card_id] ||= []).push(row);
+        }
+        setHighlightsByCard(grouped);
+        setHighlightNotice(null);
+      } catch (error) {
+        if (!alive) return;
+        if (versionAtStart === highlightMutationVersion.current) {
+          setHighlightNotice({ kind: "error", message: messageOf(error) });
+        }
+      }
+    })();
+    return () => {
+      alive = false;
+    };
+  }, [selectedSectionId, cards, cardsLoading, supabase, highlightsTick]);
+
+  // 选区监听：mouseup / keyup 立即检查，selectionchange 用 rAF 节流检查。
+  // 选中的 quote 会先暂存到 state，再点浮动按钮保存；因此点击按钮导致选区折叠也不影响保存。
+  useEffect(() => {
+    type CaptureSource = "selectionchange" | "mouseup" | "keyup";
+    let frame = 0;
+
+    const commit = (next: PendingHighlight | null) => {
+      setPendingHighlight((previous) => (samePendingHighlight(previous, next) ? previous : next));
+    };
+
+    const update = (source: CaptureSource) => {
+      const selection = window.getSelection();
+      if (!selection || selection.rangeCount === 0) {
+        commit(null);
+        return;
+      }
+      const range = selection.getRangeAt(0);
+      if (range.collapsed) {
+        commit(null);
+        return;
+      }
+      const check = checkHighlightSelection(range);
+      if (check.ok) {
+        const rect = range.getBoundingClientRect();
+        if (rect.width === 0 && rect.height === 0) {
+          commit(null);
+          return;
+        }
+        commit({
+          kind: "valid",
+          cardId: check.cardId,
+          quote: check.quote,
+          ...floatingToolPoint(rect, 176),
+        });
+        return;
+      }
+      if (source !== "selectionchange" && check.inCard && check.message) {
+        const rect = range.getBoundingClientRect();
+        if (rect.width === 0 && rect.height === 0) {
+          commit(null);
+          return;
+        }
+        commit({ kind: "hint", message: check.message, ...floatingToolPoint(rect, 300) });
+        return;
+      }
+      if (source === "selectionchange" && check.inCard) {
+        // 拖动选择时不要反复显示“太短/请在同一段内选择”之类提示；
+        // 但鼠标/键盘松开后已经显示的提示，不要被随后的 selectionchange 立刻清掉。
+        setPendingHighlight((previous) => (previous?.kind === "hint" ? previous : null));
+        return;
+      }
+      commit(null);
+    };
+
+    const onSelectionChange = () => {
+      if (frame) window.cancelAnimationFrame(frame);
+      frame = window.requestAnimationFrame(() => {
+        frame = 0;
+        update("selectionchange");
+      });
+    };
+    const onMouseUp = () => update("mouseup");
+    const onKeyUp = () => update("keyup");
+    const clear = () => commit(null);
+    const onKeyDown = (event: KeyboardEvent) => {
+      if (event.key === "Escape") commit(null);
+    };
+
+    document.addEventListener("selectionchange", onSelectionChange);
+    document.addEventListener("mouseup", onMouseUp);
+    document.addEventListener("keyup", onKeyUp);
+    window.addEventListener("scroll", clear, true);
+    window.addEventListener("resize", clear);
+    window.addEventListener("keydown", onKeyDown);
+    return () => {
+      if (frame) window.cancelAnimationFrame(frame);
+      document.removeEventListener("selectionchange", onSelectionChange);
+      document.removeEventListener("mouseup", onMouseUp);
+      document.removeEventListener("keyup", onKeyUp);
+      window.removeEventListener("scroll", clear, true);
+      window.removeEventListener("resize", clear);
+      window.removeEventListener("keydown", onKeyDown);
+    };
+  }, []);
+
   useEffect(() => {
     if (!selectedChapter) return;
     let alive = true;
@@ -247,6 +428,7 @@ export default function TextbookPage() {
     setHighlightedCardId(options.cardId || null);
     setTreeOpen(false);
     setNoteOpen(false);
+    setPendingHighlight(null);
     window.localStorage.setItem(LAST_SECTION_KEY, sectionId);
     const url = `/textbook?section=${encodeURIComponent(sectionId)}${options.cardId ? `&card=${encodeURIComponent(options.cardId)}` : ""}`;
     window.history.replaceState(null, "", url);
@@ -286,6 +468,126 @@ export default function TextbookPage() {
       notifyToast(`加入闪卡失败：${messageOf(error)}`, "error");
     } finally {
       setAddingCardId(null);
+    }
+  }
+
+  function reloadHighlights() {
+    setHighlightNotice(null);
+    setHighlightsTick((value) => value + 1);
+  }
+
+  function clearPendingAfterSave(cardId: string, quote: string) {
+    setPendingHighlight((previous) =>
+      previous && previous.kind === "valid" && previous.cardId === cardId && previous.quote === quote
+        ? null
+        : previous,
+    );
+    const selection = window.getSelection();
+    if (selection && selection.rangeCount > 0 && normalizeHighlightQuote(selection.toString()) === quote) {
+      const range = selection.getRangeAt(0);
+      if (findHighlightRoot(range.startContainer)?.getAttribute("data-highlight-root") === cardId) {
+        selection.removeAllRanges();
+      }
+    }
+  }
+
+  async function saveHighlight(pending: Extract<PendingHighlight, { kind: "valid" }>) {
+    if (savingHighlight) return;
+    const checked = validateHighlightQuote(pending.quote);
+    if (!checked.ok) {
+      notifyToast(checked.message, "info");
+      return;
+    }
+    const quote = checked.quote;
+    const existing = highlightsByCard[pending.cardId] || [];
+    if (existing.some((item) => normalizeHighlightQuote(item.quote) === quote)) {
+      notifyToast("这段文字已经高亮过了", "info");
+      clearPendingAfterSave(pending.cardId, quote);
+      return;
+    }
+
+    setSavingHighlight(true);
+    try {
+      const {
+        data: { user },
+        error: authError,
+      } = await supabase.auth.getUser();
+      if (authError) throw authError;
+      if (!user) throw new Error("登录状态已失效，请重新登录。");
+      const { data, error } = await supabase
+        .from("textbook_highlights")
+        .insert({ user_id: user.id, card_id: pending.cardId, quote })
+        .select("*")
+        .single();
+      if (error) {
+        if (error.code === "23505") {
+          notifyToast("这段文字已经高亮过了", "info");
+          setHighlightsTick((value) => value + 1);
+          clearPendingAfterSave(pending.cardId, quote);
+          return;
+        }
+        if (isHighlightsTableMissing(error)) {
+          setHighlightNotice({ kind: "missing" });
+          setPendingHighlight(null);
+          notifyToast("高亮功能尚未启用：请先执行教材高亮迁移 SQL，再刷新页面。", "info");
+          return;
+        }
+        throw error;
+      }
+      if (!data) throw new Error("保存后没有返回高亮记录，请刷新后重试。");
+      const created = data as TextbookHighlight;
+      highlightMutationVersion.current += 1;
+      setHighlightsByCard((previous) => ({
+        ...previous,
+        [pending.cardId]: [...(previous[pending.cardId] || []), created],
+      }));
+      setHighlightNotice(null);
+      notifyToast("已高亮选中文字", "success");
+      clearPendingAfterSave(pending.cardId, quote);
+    } catch (error) {
+      notifyToast(`保存高亮失败：${messageOf(error)}`, "error");
+    } finally {
+      setSavingHighlight(false);
+    }
+  }
+
+  async function removeHighlight(highlight: TextbookHighlight) {
+    if (removingHighlightId) return;
+    setRemovingHighlightId(highlight.id);
+    try {
+      const { data: deleted, error } = await supabase
+        .from("textbook_highlights")
+        .delete()
+        .eq("id", highlight.id)
+        .select("id");
+      if (error) {
+        if (isHighlightsTableMissing(error)) {
+          setHighlightNotice({ kind: "missing" });
+          notifyToast("高亮功能尚未启用：请先执行教材高亮迁移 SQL。", "info");
+        } else {
+          throw error;
+        }
+        return;
+      }
+      if (!deleted || deleted.length === 0) {
+        notifyToast("未能移除这条高亮，已重新同步列表。", "info");
+        setHighlightsTick((value) => value + 1);
+        return;
+      }
+      highlightMutationVersion.current += 1;
+      setHighlightsByCard((previous) => {
+        const current = previous[highlight.card_id] || [];
+        const remaining = current.filter((item) => item.id !== highlight.id);
+        const next = { ...previous };
+        if (remaining.length > 0) next[highlight.card_id] = remaining;
+        else delete next[highlight.card_id];
+        return next;
+      });
+      notifyToast("已移除高亮", "success");
+    } catch (error) {
+      notifyToast(`移除高亮失败：${messageOf(error)}`, "error");
+    } finally {
+      setRemovingHighlightId(null);
     }
   }
 
@@ -592,6 +894,38 @@ export default function TextbookPage() {
                       </div>
                     ) : null}
 
+                    {cards.length > 0 && highlightNotice ? (
+                      <div className={styles.notice} role="status">
+                        <Info size={14} aria-hidden="true" className={styles.noticeIcon} />
+                        <span className={styles.noticeText}>
+                          {highlightNotice.kind === "missing" ? (
+                            <>
+                              高亮功能尚未启用：请先在 Supabase SQL Editor 执行迁移{" "}
+                              <code className={styles.noticeCode}>
+                                supabase/migrations/202612260003_textbook_highlights.sql
+                              </code>
+                              ，再点“重新加载”。
+                            </>
+                          ) : (
+                            <>我的高亮加载失败：{highlightNotice.message}</>
+                          )}
+                        </span>
+                        <button type="button" className={styles.noticeButton} onClick={reloadHighlights}>
+                          重新加载
+                        </button>
+                      </div>
+                    ) : cards.length > 0 ? (
+                      <div className={styles.readerTip}>
+                        <Highlighter size={13} aria-hidden="true" className={styles.readerTipIcon} />
+                        <span>
+                          在卡片正文中拖选同一段内的文字，点击浮出的按钮即可保存高亮；每条高亮都可以在卡片下方移除。
+                        </span>
+                        {sectionHighlightCount > 0 ? (
+                          <span className={styles.readerTipCount}>本节已高亮 {sectionHighlightCount} 条</span>
+                        ) : null}
+                      </div>
+                    ) : null}
+
                     {cards.length === 0 ? (
                       <div className="panel">
                         <EmptyState
@@ -613,6 +947,7 @@ export default function TextbookPage() {
                             if (card.group_key) seenGroups.add(card.group_key);
                             const added = flashcardIds.has(card.id);
                             const groupCount = card.group_key ? cardsByGroup.get(card.group_key) || 0 : 0;
+                            const cardHighlights = highlightsByCard[card.id] ?? EMPTY_HIGHLIGHTS;
                             return (
                               <div key={card.id} className={showGroup ? "knowledge-group" : "knowledge-group-continued"}>
                                 {showGroup ? (
@@ -638,13 +973,41 @@ export default function TextbookPage() {
                                     </div>
                                   </div>
                                   {card.content_md ? (
-                                    <Markdown className="knowledge-body">{card.content_md}</Markdown>
+                                    <div className={styles.bodyWrap} data-highlight-root={card.id}>
+                                      <Markdown className="knowledge-body" highlights={cardHighlights}>{card.content_md}</Markdown>
+                                    </div>
                                   ) : (
                                     <div className="card-empty-note">
                                       <FileText size={17} />
                                       <span>原书此处以图表或图片为主，正文未识别。请通过右上角“PDF 参考”查看第 {card.page_start || selectedChapter.pdf_page_start} 页。</span>
                                     </div>
                                   )}
+                                  {cardHighlights.length > 0 ? (
+                                    <section className={styles.list} aria-label="我的高亮">
+                                      <div className={styles.listHead}>
+                                        <Highlighter size={13} aria-hidden="true" />
+                                        <span>我的高亮</span>
+                                        <span className={styles.listCount}>{cardHighlights.length}</span>
+                                      </div>
+                                      <ul className={styles.items}>
+                                        {cardHighlights.map((highlight) => (
+                                          <li key={highlight.id} className={styles.item}>
+                                            <span className={styles.quote} title={highlight.quote}>“{highlight.quote}”</span>
+                                            <button
+                                              type="button"
+                                              className={styles.remove}
+                                              onClick={() => removeHighlight(highlight)}
+                                              disabled={removingHighlightId === highlight.id}
+                                              aria-label={`移除高亮：${highlight.quote}`}
+                                            >
+                                              <Trash2 size={12} aria-hidden="true" />
+                                              {removingHighlightId === highlight.id ? "移除中…" : "移除"}
+                                            </button>
+                                          </li>
+                                        ))}
+                                      </ul>
+                                    </section>
+                                  ) : null}
                                   <footer className="knowledge-card-foot">
                                     <span className="card-source">
                                       原书 p.{card.page_start || selectedChapter.pdf_page_start}
@@ -758,6 +1121,48 @@ export default function TextbookPage() {
         )}
         <p className="hint">导入 .md 会直接覆盖当前章节已保存的笔记；导出会保存当前编辑中的内容。每章只有一条笔记。</p>
       </Modal>
+
+      {pendingHighlight
+        ? createPortal(
+            pendingHighlight.kind === "valid" ? (
+              <button
+                type="button"
+                className={styles.toolbar}
+                style={{
+                  left: pendingHighlight.x,
+                  top: pendingHighlight.y,
+                  transform:
+                    pendingHighlight.placement === "above" ? "translate(-50%, -100%)" : "translate(-50%, 0)",
+                }}
+                onMouseDown={(event) => event.preventDefault()}
+                onClick={() => void saveHighlight(pendingHighlight)}
+                disabled={savingHighlight}
+              >
+                {savingHighlight ? (
+                  <Spinner />
+                ) : (
+                  <Highlighter size={14} aria-hidden="true" className={styles.toolbarIcon} />
+                )}
+                {savingHighlight ? "保存中…" : "高亮选中文字"}
+              </button>
+            ) : (
+              <div
+                className={styles.hintPill}
+                role="status"
+                style={{
+                  left: pendingHighlight.x,
+                  top: pendingHighlight.y,
+                  transform:
+                    pendingHighlight.placement === "above" ? "translate(-50%, -100%)" : "translate(-50%, 0)",
+                }}
+              >
+                <Info size={12} aria-hidden="true" className={styles.hintIcon} />
+                <span>{pendingHighlight.message}</span>
+              </div>
+            ),
+            document.body,
+          )
+        : null}
     </>
   );
 }
