@@ -128,3 +128,43 @@
 - 验收脚本备注：章节笔记列表摘要按既有 `truncateText` 规则去掉 Markdown 字符与连字符，脚本据此改用去连字符的文本断言；一次整页导航偶发被中间件落到 `/dashboard`，重试后通过（最终轮无重试，67/67），未改产品代码。
 - 清理：临时 QA 用户 `iterqa-1798296547208@example.org` 已用 `admin.deleteUser` 删除（级联后 9 张用户表该用户行数均为 0）；`_qa_tmp`（脚本、playwright-core、截图、日志、mock server）已删除，端口 3221 不再监听。3000 的 Next 服务（PID 37772）保留运行。
 - 最终 `git status --short` 为空；本轮提交：`fix: 收尾新功能文案并记录迭代验收`（未 push、未部署）。
+
+## 2026-12-26 迭代验收：数据备份与导入恢复
+
+日期：2026-12-26（Asia/Shanghai）。范围：设置页“数据备份与恢复”的真实浏览器/HTTP 全链路（导出 → 修改数据 → 预览 → 确认 → 覆盖恢复），以及 0004 迁移后的历史文献记录恢复。
+环境：本地生产构建 `next start -p 3000`（Node PID 37772，未重新 build、未重启）、云端 Supabase（用户已应用 0001–0004）、系统 Chrome 159 headless（临时安装的 `playwright-core`）。QA 用户 `iterqa2-1798297339879@example.org`（UUID `878456e8-f027-4c49-815b-ea581ac6d882`）由 service role admin API 创建、`email_confirm:true`，通过真实 `/login` 表单登录。脚本以 `node --env-file=.env.local` 加载 env，未打印 env/密钥；未读取真实用户数据，未 push、未部署。
+
+### 准备数据（均由真实 UI 产生，导入前计数）
+
+- `/textbook/notes`：为“第一章 绪论”（`ch-01`）点击“写笔记”，写入含唯一标记 `ITERQA2-1798297339879` 的 Markdown 笔记（113 字符），点击“保存笔记”，弹窗显示“上次保存”，`chapter_notes` 为 1 行且内容与输入逐字一致。
+- 教材页 `ch-01-sec-all`：点击“加入闪卡”→ `flashcards` 1 行（`card-00001`，`next_review_date=2026-12-26`）；在同一段创建 20 个字符选区后点击浮出的“高亮选中文字”→ `textbook_highlights` 1 行（`card-00001`），页面出现“我的高亮”列表。
+- `/literature`：点击“记录今日文献”，在弹窗填写题目（含唯一标记）和文献 ID 后“保存并打卡”→ `literature_records` 1 行。`record_date=2026-12-26` 来自数据库 `app_today()`（未猜测），`is_makeup=false`、`makeup_note=null`。
+- 导入前 11 张用户表计数（admin 按 `user_id`/`owner_id` 查询）：`chapter_notes=1, flashcards=1, flashcard_reviews=0, textbook_highlights=1, literature_records=1, speaking_attempts=0, expressions=0, interview_questions=0, interview_progress=0, mock_sessions=0, mock_session_questions=0`，共 4 条、4 张非空表。未填充全部 11 表，其余表按分工由此前 helper 真实云测试覆盖。
+
+### 导出与敏感字段检查
+
+- 设置页点击“导出全部学习数据”：`GET /api/settings/backup` 返回 HTTP 200；响应头 `Content-Type: application/json; charset=utf-8`、`Content-Disposition: attachment; filename="fushi-backup-20261226-2306.json"`、`Cache-Control: private, no-store`、`X-Content-Type-Options: nosniff`。Playwright 下载事件文件名同为 `fushi-backup-20261226-2306.json`，保存为 `_qa_tmp/backup.json`（1,529 字节）；响应体与落盘文件逐字一致。
+- 顶层键恰为 `app/version/exportedAt/tables`：`app="复试备考系统"`、`version=1`、`exportedAt=2026-12-26T15:06:14.459Z`。`tables` 含 11 张表，表顺序与 `BACKUP_TABLES` 一致；每行字段仅为白名单列，所有 `user_id`/`owner_id` 均为该 QA 用户，导出内容与数据库逐表逐字段一致。
+- 为验证 AI 配置不入备份：先在设置页保存一个 fake AI Key（`sk-qa-…-NOT-A-REAL-KEY`），浏览器出现 `study_ai_key`、`study_ai_config` 两个 cookie，页面不回显 Key、localStorage 不含 Key；随后导出的备份原文不含该 fake Key、不含 `sk-` 模式、不含 QA 密码/邮箱、不含任何 cookie 名或 cookie 值、不含 localStorage 值，也不含 `password`、`api_key`、`authorization`、`service_role`、`access_token`、`refresh_token`、`cookie`、`supabase` 等敏感词。备份只覆盖 11 张表的白名单学习数据。
+
+### 修改 → 预览 → 确认 → 覆盖恢复
+
+- 通过 admin 删除原 `ch-01` 笔记，并插入一条 `ch-02` 的多余笔记（标记 `EXTRA-ITERQA2-1798297339879`）；此时 `chapter_notes` 仍为 1 行（`ch-02`、原笔记不存在），其余 10 表计数不变。
+- 在设置页通过隐藏的 `input[type=file]` 上传 `backup.json`：出现“备份预览 · backup.json”，显示“导出时间：2026/12/26 23:06（上海时间）”、“共 4 条记录，其中 4 张表非空（11 张表已检查）”及 11 张表逐表计数（与备份一致：章节笔记 1、闪卡 1、闪卡复习记录 0、教材高亮 1、文献打卡 1，其余 0）。未勾选确认时“确认覆盖并恢复”按钮禁用；勾选后可用。
+- 点击恢复，`window.confirm` 弹窗包含文件名 `backup.json`、“4 条学习记录”、“覆盖当前账号”和“不能撤销”，由 `page.on('dialog', …)` 自动接受；每次恢复恰触发 1 次 confirm。`POST /api/settings/backup` 返回 HTTP 200：`{ ok:true, totalRows:4, counts:{…11 表…}, restoredAt:"2026-12-26T15:09:59.412Z" }`；页面显示“恢复完成：已按备份覆盖当前账号的学习数据，共恢复 4 条记录。AI 服务配置未受影响。”，预览区收起。
+- Admin 复核（`literature_records.updated_at` 由 0004 恢复触发器按设计设为 `now()`，比较时忽略此列）：11 张表计数与备份一致，所有表逐行逐字段比较全部相等；`chapter_notes` 仅 `ch-01` 原笔记且内容逐字一致；额外的 `ch-02` / `EXTRA-…` 行数为 0；`flashcards`、`textbook_highlights`、`literature_records` 均已恢复；所有行仍归属该 QA 用户。随后刷新 `/settings` 正常、可继续操作。
+
+### 历史文献恢复（验证 0004）
+
+- 复制 `backup.json` 为 `backup-history.json`，将唯一 `literature_records` 行的 `record_date` 改为 `2026-11-26`（`app_today()`=2026-12-26 减 30 天），`is_makeup=false`、`makeup_note=null`，保留 `id/title/literature_id/created_at/updated_at/user_id` 等其余字段。
+- 未先用 admin 删除当天记录，直接经设置页上传该文件，使恢复服务自身必须先用 service role 删除当天的 `2026-12-26` 文献行、再写入历史行（同时覆盖删除与写入两条分支）。预览显示“备份预览 · backup-history.json”、“共 4 条记录，其中 4 张表非空（11 张表已检查）”，逐表计数与备份一致；勾选确认并自动接受 confirm 后，`POST /api/settings/backup` **HTTP 200**、`{ ok:true, totalRows:4, restoredAt:"2026-12-26T15:10:45.692Z" }`，页面显示恢复成功。
+- Admin 复核：该用户 `literature_records` 恰 1 行，`record_date=2026-11-26`、`is_makeup=false`、`makeup_note=null`，`id=7bb702af-bb7f-49e6-b080-9b37e1556b69`、`title`、`literature_id`、`created_at` 与原备份一致；`updated_at` 为 `2026-12-26T15:10:48.712951+00:00`（触发器更新）。其余 10 张表仍与备份一致，11 张表全部行比较通过，所有者仍为该 QA 用户；`chapter_notes` 仍只有 `ch-01` 原笔记、额外行为 0。刷新 `/literature` 后记录列表显示“11.26 / 2026 / 已打卡”及原题目标题、文献 ID。**历史日期文献恢复通过，说明 0004 的 service role 恢复路径生效，不再被旧触发器阻断。**
+- 反向验证：用 QA 用户密码以普通 authenticated 客户端（anon key）尝试为同日前的 `2026-12-25` 插入 `is_makeup=false` 的文献，数据库以 `P0001` 拒绝，消息为“补记过去日期请使用补卡，并填写一句备注”；未产生额外行。说明普通用户打卡规则未被放宽，0004 仅给 service_role 恢复路径放行。
+
+### 安全、清理与结论
+
+- 两次恢复后所有 11 张表行的 `user_id`/`owner_id` 均为该 QA 用户；共享内容计数导入前后一致：`textbook_parts=2, textbook_chapters=21, textbook_sections=89, textbook_cards=1560, speaking_questions=24, interview_questions(owner_id is null)=40`（总计 40）。
+- 用 admin `deleteUser` 删除 QA 用户，`getUserById` 不再返回该用户；按该 user id 查询 11 张用户表行数均为 0。`_qa_tmp`（playwright-core、脚本、backup.json / backup-history.json、storageState、截图、日志）与根目录调试截图已删除；未启动 mock 进程，headless Chrome 已随脚本关闭。
+- 3000 端口仍由 PID 37772 监听；`GET http://127.0.0.1:3000/login` 返回 HTTP 200；未重新 build/重启/部署。
+- 本轮未发现备份相关产品 bug，未改源码，因此未执行构建；仅运行了 `npx tsc --noEmit`（退出 0）与 `npm test`（8 个测试文件 / 139 项全部通过）。最终 `git status --short` 为空；本轮提交 `test: 记录备份恢复迭代验收`（仅 docs，未 push）。
+- 限制：本轮只填充了 4 张关键表，`flashcard_reviews`、口语/表达/模拟面试等表的恢复仍依赖此前 helper 云测试；未验证失败后回滚分支；未调用真实外部 AI；未做多浏览器/移动端验收。验收环境远程 Supabase 响应偶发 20 秒以上，脚本已放宽等待；脚本曾因“已写笔记”筛选按钮也包含“写笔记”子串而改用 exact 选择器，以及按 UA 实际文案修正 AI 保存成功提示匹配，均非产品缺陷。
