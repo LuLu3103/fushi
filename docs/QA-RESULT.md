@@ -87,3 +87,11 @@
 - 登录页 `.login-copy h1` 桌面临界字号收敛为 `clamp(45px, 5vw, 74px)`，移动端最小字号由 36px 调为 34px，未改文案与结构。Chrome 实测 1440×1000 下两行为“把知识，”“读成自己的底气。”；921 / 1024 / 1280 和 920 / 768 / 480 / 390 / 360 / 320 宽均为两行、无孤字行。
 - **最终校验**：清理 `.next` 后重新构建；`npx tsc --noEmit` 退出 0，`npm test` 2 个文件 / 56 项全部通过，`npm run build` 退出 0。生产服务以 `next start -p 3000` 保持运行，`/login` HTTP 200 且 `<meta name="theme-color" content="#2563eb">`。
 - **仍待用户验证**：真实 DeepSeek 调用还需用户配置自己的 API Key 后联调；本次未验证真实模型返回，AI mock 结果不代表真实调用通过。
+
+## 备份恢复数据库支持更正（202612260004）
+
+日期：2026-12-26（Asia/Shanghai）
+
+- 旧限制“备份跨天后再恢复时历史日期的正常文献打卡会被触发器拒绝、恢复前预检会阻断”已解决：[202612260004_backup_restore_support.sql](../supabase/migrations/202612260004_backup_restore_support.sql) 为 `validate_literature_record()` 增加仅 `auth.role() = 'service_role'` 可用的恢复路径（普通用户当天打卡与补卡规则不变），并给 `flashcard_reviews` 补充本人 DELETE policy（0001 的 grant 已包含 delete，无需额外授权）。服务端 `literature_records` 的删除/写入/回滚改用 service role 客户端且始终限定当前登录用户，`flashcard_reviews` 恢复改回登录用户客户端；缺少 `SUPABASE_SERVICE_ROLE_KEY` 时在任何改动前返回 503。
+- 本次**未应用 0004 到云端**，未使用 service key / DB URL 执行 DDL；需要用户在 Supabase SQL Editor 按文件名顺序应用 0004 后，云端才能原样恢复历史文献记录并由本人删除旧的闪卡复习记录。
+- 本次校验：`npx tsc --noEmit` 退出 0；`npm test` 8 个测试文件 / 139 项全部通过（含 0004 迁移静态约束与历史文献不再被预检阻断的测试）。按分工未执行 build、未重启 3000 服务、未 push。

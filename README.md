@@ -30,8 +30,8 @@
 - 不包含：API Key、cookie、密码/登录凭据、共享教材（`textbook_*`）、口语题库（`speaking_questions`）、内置面试题（`owner_id is null`）以及其他用户的数据。导入不会修改 AI 配置（`study_ai_key`、`study_ai_config` cookie）或登录状态。
 - 导入：点击“选择备份文件”（`<input type="file" accept="application/json,.json">`）先在浏览器本地解析并显示导出时间、各表行数与总量；勾选“我已了解……”并二次确认后，才 `POST /api/settings/backup`（请求体即备份 JSON）。服务端校验登录、20 MB 大小、JSON 结构、`app`、`version = 1`、`exportedAt`、数据表白名单（11 张且缺一不可）、各表行数（单表 100,000 / 总计 300,000 上限）、字段白名单与类型/枚举/范围/长度、表内唯一键及备份内部引用；未知表、未知字段、未知版本都会以中文错误拒绝。`user_id` / `owner_id` 一律忽略并改写为当前登录用户。
 - 恢复语义：覆盖当前账号的上述 11 张表（保留原 `id` 与关联关系，包括自导入题的外键关系），不触碰内置题库、共享内容、登录账号。服务端先抓取一份与导出相同的当前快照；删除按“子表→父表”、写入按“父表→子表”；写完后逐表核对行数。任何一步失败都会尝试用快照回滚并返回 `rolledBack` 状态；回滚也失败时会明确提示当前数据可能不完整。它是“完整校验 + 快照 + 补偿回滚”，**不是数据库事务**；恢复期间请不要在其它标签页写入数据。
-- 唯一使用 service role 的地方：现有迁移中 `flashcard_reviews` 只有 select / insert 的 RLS policy，没有 delete policy，登录用户无法清理旧复习记录。因此该表的删除由服务端用 `SUPABASE_SERVICE_ROLE_KEY` 客户端执行，并严格限定 `.eq("user_id", 当前登录用户)`；其余表全部走用户上下文 RLS。未配置该 key 且账号有复习记录时，恢复会在任何改动前返回 503。后续若补充允许本人删除 `flashcard_reviews` 的 RLS 迁移，可移除这一例外。
-- 已知限制：`literature_records` 的现有触发器只允许“当天正常打卡”和“最近 7 天内、带备注、每月最多 2 次”的补卡，因此备份跨天后再恢复时，历史日期的正常打卡无法通过触发器。导入前预检会识别并直接阻断（不改动任何数据），不会先删除再失败；同一天内导出的备份通常可以恢复。写入文献记录时触发器还会把 `updated_at` 设为恢复时刻的 `now()`。单个备份文件最大 20 MB；超过导出上限时接口返回错误而不是生成无法导入的文件。
+- 数据库支持（使用恢复前请先应用 [202612260004_backup_restore_support.sql](supabase/migrations/202612260004_backup_restore_support.sql)，位于 0001..0003 之后）：`literature_records` 的删除、写入与失败回滚由服务端使用 `SUPABASE_SERVICE_ROLE_KEY` 的 service role 客户端执行，走 `validate_literature_record()` 中仅 `auth.role() = 'service_role'` 可用的专用恢复路径（仍校验 `user_id` 非空、trim `title` / `literature_id`、设置 `updated_at = now()`），因此任意历史日期及备份中原有的 `is_makeup` / `makeup_note` 都能原样恢复；普通登录用户的当天打卡与补卡规则不变。该服务端客户端严格限定 `.eq("user_id", 当前登录用户)`，且只用于这一张表。同一迁移还为 `flashcard_reviews` 补充了“仅本人可删除”的 RLS DELETE policy，恢复时该表与其余表一样使用登录用户客户端（JWT + RLS）清理自己的旧记录。其余表全部走用户上下文 RLS。未配置 `SUPABASE_SERVICE_ROLE_KEY` 时，恢复会在任何改动之前返回 503；导出不需要该 key。
+- 已知限制：恢复仍是“完整校验 + 快照 + 补偿回滚”，**不是数据库事务**；如果同一账号在恢复期间通过其它标签页并发写入，这些写入不在快照与回滚保护范围内，请不要在恢复期间写入数据。写入文献记录时触发器会把 `updated_at` 设为恢复（或回滚）时刻的 `now()`，不保留备份中的 `updated_at`；文献记录不再因历史日期或补卡规则被恢复预检阻断。未应用 `202612260004` 的数据库仍会复现历史文献打卡被旧触发器拒绝、`flashcard_reviews` 无法被本人删除的问题。单个备份文件最大 20 MB；超过导出上限时接口返回错误而不是生成无法导入的文件。
 
 **教材学习**
 
@@ -88,7 +88,7 @@ src/lib/                  常量、日期/打卡纯函数（study.ts）、AI 提
                           AI cookie 加密与解析（ai-key-crypto.ts、ai-key.ts）、
                           学习数据备份格式/校验（backup.ts）与备份服务端实现（backup-server.ts）、Supabase 客户端
 content/                  speaking-questions.json、interview-questions.json、textbook-outline.json
-supabase/migrations/      数据表、RLS、RPC、约束与触发器（按文件名顺序执行：202612260001_init.sql 初始化、202612260002_fix_review_flashcard.sql 闪卡函数修复）
+supabase/migrations/      数据表、RLS、RPC、约束与触发器（按文件名顺序执行：202612260001_init.sql 初始化、202612260002_fix_review_flashcard.sql 闪卡函数修复、202612260003_textbook_highlights.sql 教材高亮、202612260004_backup_restore_support.sql 备份恢复支持）
 scripts/                  apply-schema、seed-questions、build-textbook、import-textbook 及 scripts/lib
 tests/                    Vitest 单元测试（study.ts、AI 返回解析与演示反馈、AI 服务商配置与回退、AI Key 加密、学习数据备份校验）
 docs/                     教材整理审计、内容复核、人工验收清单
@@ -128,7 +128,7 @@ docs/                     教材整理审计、内容复核、人工验收清单
    npm run db:apply
    ```
 
-   或在 Supabase SQL Editor **按文件名顺序**执行 `supabase/migrations/` 下全部 SQL（当前 0001 初始化 + 0002 闪卡函数修复），不可只执行 0001；`npm run db:apply` 会自动包含两者。
+   或在 Supabase SQL Editor **按文件名顺序**执行 `supabase/migrations/` 下全部 SQL（当前 0001 初始化 + 0002 闪卡函数修复 + 0003 教材高亮 + 0004 备份恢复支持），不可只执行 0001；`npm run db:apply` 会自动包含全部迁移。
 
    `db:apply` 会连接 `SUPABASE_DB_URL`，按文件名顺序执行 `supabase/migrations/` 下的 SQL。它面向首次初始化，**不承诺可重复执行**（未确认幂等）；如果在 SQL Editor 已经执行过或中途报错，请先核对数据库当前状态，不要盲目重跑。
 
@@ -218,7 +218,7 @@ npm test
 npm run build
 ```
 
-- 以上是**验证命令**，不是“已通过”的结论；结果以你本地实际输出为准。`npm test` 是单元测试，覆盖日期/补卡/连续天数、AI 返回解析、演示反馈、AI 服务商预设/校验/来源优先级、`response_format` 回退与超时、AI Key 加密往返/篡改/错误密钥、学习数据备份的格式/字段白名单/唯一约束/预览摘要/文献规则阻断与恢复顺序等纯逻辑，不等同于端到端测试或云端联调。
+- 以上是**验证命令**，不是“已通过”的结论；结果以你本地实际输出为准。`npm test` 是单元测试，覆盖日期/补卡/连续天数、AI 返回解析、演示反馈、AI 服务商预设/校验/来源优先级、`response_format` 回退与超时、AI Key 加密往返/篡改/错误密钥、学习数据备份的格式/字段白名单/唯一约束/预览摘要/历史文献恢复不再阻断/恢复顺序，以及 `202612260004` 迁移中 service_role 恢复路径与 `flashcard_reviews` DELETE policy 的静态约束等纯逻辑，不等同于端到端测试或云端联调。
 - 真正验证 Supabase 建表、Auth 登录、RLS、Storage 签名链接、教材与题库导入以及 AI 真实反馈，必须在 `.env.local` 填好凭据后按“本地启动”导入数据，并完成 [docs/ACCEPTANCE.md](docs/ACCEPTANCE.md) 中的清单（尤其是“待填环境后云端联调”一节）。
 - 复核参考题目的内容时，请看 [docs/CONTENT-REVIEW.md](docs/CONTENT-REVIEW.md)；它记录了初始题库尚未经过导师/执业医师审阅。
 
@@ -256,7 +256,7 @@ npm run build
 
    `AI_API_KEY` / `AI_BASE_URL` / `AI_MODEL` 在服务端环境变量中配置后优先于站内配置，正式部署推荐设置；旧部署仍可使用兼容别名 `DEEPSEEK_API_KEY` / `DEEPSEEK_BASE_URL` / `DEEPSEEK_MODEL`，建议逐步改名。`SUPABASE_SERVICE_ROLE_KEY` 同时也是站内 cookie 加密密钥的派生材料，变更它会让已保存的站内 Key 与配置失效。未配置 `AI_API_KEY`（及兼容的 `DEEPSEEK_API_KEY`）时，已登录用户仍可在“设置”页选择任意 OpenAI 兼容服务商并在各自浏览器加密保存；Vercel 需使用 HTTPS 访问，cookie 会自动带 `Secure`。
 
-3. **不要把 `SUPABASE_DB_URL` 放进 Vercel**（除非你明确要在 CI 中执行数据库迁移；默认不需要）。数据库迁移是本地或一次性的控制台操作：在本地执行 `npm run db:apply`，或在 Supabase SQL Editor **按文件名顺序**执行 `supabase/migrations/` 下全部迁移（当前 0001 初始化 + 0002 闪卡函数修复），不可只执行 0001。
+3. **不要把 `SUPABASE_DB_URL` 放进 Vercel**（除非你明确要在 CI 中执行数据库迁移；默认不需要）。数据库迁移是本地或一次性的控制台操作：在本地执行 `npm run db:apply`，或在 Supabase SQL Editor **按文件名顺序**执行 `supabase/migrations/` 下全部迁移（当前 0001 初始化 + 0002 闪卡函数修复 + 0003 教材高亮 + 0004 备份恢复支持），不可只执行 0001。
 4. `NEXT_PUBLIC_*` 的值会进入前端构建产物；若之后修改，需要重新部署让其生效。不要为了“让它能用”而把服务端密钥改成 `NEXT_PUBLIC_` 变量或写到客户端代码里。
 
 ### 3. Supabase Authentication URL 设置
@@ -286,6 +286,6 @@ npm run build
 - 不提供站内 PDF 上传、解析或全文检索；插图不进入知识卡正文，表格与公式按整理结果展示，需回看章 PDF 的原书页面辅助学习。
 - 面试题支持 JSON 批量导入并在导入前预览；口语题库目前没有站内批量导入界面，更新口语题请修改 `content/speaking-questions.json` 后执行 `npm run db:seed`。`db:seed` 只做 upsert：从 JSON 中删题不会自动删除数据库中旧的同 id 记录。
 - 自动测试目前是单元测试，不含浏览器端到端测试；真实 Supabase、AI 服务商与部署环境需要按上文步骤完成联调。
-- 学习数据备份只包含当前账号的 11 张业务表，不含 API Key、cookie、登录凭据与共享教材/题库；恢复是覆盖式、非原子的“快照 + 补偿回滚”，且受文献补卡触发器限制（详见“系统设置”中的“数据备份与恢复”）。
+- 学习数据备份只包含当前账号的 11 张业务表，不含 API Key、cookie、登录凭据与共享教材/题库；恢复是覆盖式、非原子的“快照 + 补偿回滚”，跨标签页并发写入不受保护；历史文献打卡的恢复依赖 `202612260004` 迁移（详见“系统设置”中的“数据备份与恢复”）。
 - 站内保存的 AI Key 与 Base URL/模型配置只属于当前浏览器的 30 天 cookie：清除浏览器数据、更换浏览器或服务端 `SUPABASE_SERVICE_ROLE_KEY` 变更后需重新填写；如配置了服务端 `AI_API_KEY`（兼容 `DEEPSEEK_API_KEY`），环境变量始终优先。
 - 教材与拆分 PDF 仅供个人学习使用，受版权保护；不要公开传播、再分发，或上传到公开仓库、公开网盘与公开的 Storage bucket。

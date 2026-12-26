@@ -493,8 +493,36 @@ describe("backup summary and parsing", () => {
   });
 });
 
-describe("literature trigger blockers", () => {
-  it("当天的正常打卡、最近 7 天内且当月不超过 2 次的补卡可以通过", () => {
+describe("literature restore preflight", () => {
+  it("跨天后恢复历史日期的正常文献打卡不再被预检阻断", () => {
+    const payload = payloadWithLiterature([literatureRow({ record_date: "2026-01-05" })]);
+    expectValid(payload);
+    expect(getBackupRestoreBlockers(payload, "2026-12-26")).toEqual([]);
+  });
+
+  it("未来日期、把今天标成补卡、超过 7 天窗口、缺少备注、同月超过 2 次补卡均不再阻断恢复", () => {
+    const payloads = [
+      payloadWithLiterature([literatureRow({ record_date: "2026-12-27" })]),
+      payloadWithLiterature([literatureRow({ is_makeup: true, makeup_note: "补记" })]),
+      payloadWithLiterature([
+        literatureRow({ id: uuid(40), record_date: "2026-12-18", is_makeup: true, makeup_note: "补记" }),
+      ]),
+      payloadWithLiterature([
+        literatureRow({ id: uuid(41), record_date: "2026-12-24", is_makeup: true, makeup_note: "   " }),
+      ]),
+      payloadWithLiterature([
+        literatureRow({ id: uuid(50), record_date: "2026-12-20", is_makeup: true, makeup_note: "补记" }),
+        literatureRow({ id: uuid(51), record_date: "2026-12-21", is_makeup: true, makeup_note: "补记" }),
+        literatureRow({ id: uuid(52), record_date: "2026-12-22", is_makeup: true, makeup_note: "补记" }),
+      ]),
+    ];
+    for (const payload of payloads) {
+      expectValid(payload);
+      expect(getBackupRestoreBlockers(payload, "2026-12-26")).toEqual([]);
+    }
+  });
+
+  it("当天正常打卡、最近 7 天内且当月不超过 2 次的补卡仍然没有阻断项", () => {
     expect(getBackupRestoreBlockers(payloadWithLiterature([literatureRow({})]), "2026-12-26")).toEqual([]);
 
     const rows = [
@@ -504,53 +532,7 @@ describe("literature trigger blockers", () => {
     expect(getBackupRestoreBlockers(payloadWithLiterature(rows), "2026-12-26")).toEqual([]);
   });
 
-  it("跨天后，历史日期的正常打卡会被数据库触发器拒绝，并给出明确阻断原因", () => {
-    const blockers = getBackupRestoreBlockers(payloadWithLiterature([literatureRow({})]), "2026-12-27");
-    expect(blockers.join(" ")).toMatch(/历史日期的正常文献打卡/);
-    expect(blockers.join(" ")).toMatch(/不会改动任何数据/);
-  });
-
-  it("拒绝未来日期、把今天标成补卡、超过 7 天窗口的补卡、缺少备注的补卡", () => {
-    const future = getBackupRestoreBlockers(
-      payloadWithLiterature([literatureRow({ record_date: "2026-12-27" })]),
-      "2026-12-26",
-    );
-    expect(future.join(" ")).toMatch(/晚于今天/);
-
-    const todayMakeup = getBackupRestoreBlockers(
-      payloadWithLiterature([literatureRow({ is_makeup: true, makeup_note: "补记" })]),
-      "2026-12-26",
-    );
-    expect(todayMakeup.join(" ")).toMatch(/把今天标记为补卡/);
-
-    const tooOld = getBackupRestoreBlockers(
-      payloadWithLiterature([
-        literatureRow({ id: uuid(40), record_date: "2026-12-18", is_makeup: true, makeup_note: "补记" }),
-      ]),
-      "2026-12-26",
-    );
-    expect(tooOld.join(" ")).toMatch(/早于最近 7 天窗口/);
-
-    const noNote = getBackupRestoreBlockers(
-      payloadWithLiterature([
-        literatureRow({ id: uuid(41), record_date: "2026-12-24", is_makeup: true, makeup_note: "   " }),
-      ]),
-      "2026-12-26",
-    );
-    expect(noNote.join(" ")).toMatch(/缺少备注/);
-  });
-
-  it("同月补卡超过 2 次会被阻断", () => {
-    const rows = [
-      literatureRow({ id: uuid(50), record_date: "2026-12-20", is_makeup: true, makeup_note: "补记" }),
-      literatureRow({ id: uuid(51), record_date: "2026-12-21", is_makeup: true, makeup_note: "补记" }),
-      literatureRow({ id: uuid(52), record_date: "2026-12-22", is_makeup: true, makeup_note: "补记" }),
-    ];
-    const blockers = getBackupRestoreBlockers(payloadWithLiterature(rows), "2026-12-26");
-    expect(blockers.join(" ")).toMatch(/超过每月 2 次上限/);
-  });
-
-  it("没有文献记录时没有阻断项", () => {
+  it("没有文献记录时同样没有阻断项", () => {
     expect(getBackupRestoreBlockers(payloadWithLiterature([]), "2099-01-01")).toEqual([]);
   });
 });

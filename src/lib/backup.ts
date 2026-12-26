@@ -8,8 +8,6 @@
  * 202612260003_textbook_highlights.sql 为准；新增数据库列时需要同步更新这里。
  */
 
-import { addDays } from "./study";
-
 export const BACKUP_APP = "复试备考系统";
 export const BACKUP_VERSION = 1;
 export const BACKUP_MAX_MB = 20;
@@ -478,8 +476,9 @@ function validateRows(def: BackupTableDefinition, rows: BackupRow[]): string | n
 
 /**
  * 校验任意 JSON 值是否为可导入的完整版本 1 备份。
- * 只做纯格式/类型/表内唯一性/表间引用校验；数据库引用与文献触发器规则由服务端和
- * getBackupRestoreBlockers 继续检查。错误信息不回显字段内容，只说明位置与原因。
+ * 只做纯格式/类型/表内唯一性/表间引用校验；数据库引用由服务端继续预检。
+ * 文献打卡的触发器规则不再在恢复前阻断（202612260004 起服务端用 service_role
+ * 的专用恢复路径写入历史文献记录）。错误信息不回显字段内容，只说明位置与原因。
  */
 export function validateBackupPayload(input: unknown): BackupValidationResult {
   if (!isPlainObject(input)) return invalid("根节点必须是 JSON 对象。");
@@ -641,62 +640,16 @@ export function formatExportFilename(date: Date = new Date()): string {
 }
 
 /**
- * 文献打卡表的现有触发器只允许：今天写正常打卡、最近 7 天内写补卡（必须有备注，每月最多 2 次）。
- * 这会让“跨天后恢复历史正常打卡”在数据库层失败，因此恢复前先按上海时间检查并给出明确原因，
- * 避免先删除现有数据再失败。返回空数组表示没有阻断项。
+ * 历史遗留的“文献触发器规则预检”入口，保留导出仅为了兼容设置页已有的 import。
+ *
+ * 202612260004 起，恢复服务对 literature_records 的删除/写入/回滚使用 service role 客户端，
+ * 走 validate_literature_record() 中仅 auth.role() = 'service_role' 可用的恢复路径：任意历史日期、
+ * 原有 is_makeup / makeup_note 都可以原样恢复（普通用户的打卡规则并未放宽）。因此备份恢复
+ * 不再因文献记录日期或补卡规则而阻断，始终返回空数组；日期格式等基础校验仍由
+ * validateBackupPayload 负责。
+ *
+ * @deprecated 备份恢复不再做文献触发器规则预检；新代码不要依赖该函数。
  */
-export function getBackupRestoreBlockers(payload: BackupPayload, today: string): string[] {
-  const blockers: string[] = [];
-  const records = payload.tables.literature_records;
-  if (records.length === 0) return blockers;
-
-  const earliestMakeup = addDays(today, -7);
-  let historicalNormal = 0;
-  let future = 0;
-  let makeupOnToday = 0;
-  let makeupTooOld = 0;
-  let makeupWithoutNote = 0;
-  const makeupPerMonth = new Map<string, number>();
-
-  for (const row of records) {
-    const recordDate = row.record_date;
-    const isMakeup = row.is_makeup === true;
-    if (typeof recordDate !== "string" || !isValidDateOnly(recordDate)) continue;
-    if (recordDate > today) {
-      future += 1;
-      continue;
-    }
-    if (recordDate === today) {
-      if (isMakeup) makeupOnToday += 1;
-      continue;
-    }
-    if (!isMakeup) {
-      historicalNormal += 1;
-      continue;
-    }
-    if (recordDate < earliestMakeup) makeupTooOld += 1;
-    const note = typeof row.makeup_note === "string" ? btrim(row.makeup_note) : "";
-    if (!note) makeupWithoutNote += 1;
-    const month = recordDate.slice(0, 7);
-    makeupPerMonth.set(month, (makeupPerMonth.get(month) ?? 0) + 1);
-  }
-
-  const overLimitMonths = [...makeupPerMonth.entries()].filter(([, count]) => count > 2).map(([month]) => month);
-
-  if (historicalNormal > 0) {
-    blockers.push(
-      `有 ${historicalNormal} 条历史日期的正常文献打卡。现有数据库触发器只允许当天写正常打卡、最近 7 天内写补卡，跨天后无法直接恢复这些记录。`,
-    );
-  }
-  if (future > 0) blockers.push(`有 ${future} 条文献打卡日期晚于今天。`);
-  if (makeupOnToday > 0) blockers.push(`有 ${makeupOnToday} 条文献记录把今天标记为补卡（今天只能正常打卡）。`);
-  if (makeupTooOld > 0) blockers.push(`有 ${makeupTooOld} 条补卡记录早于最近 7 天窗口。`);
-  if (makeupWithoutNote > 0) blockers.push(`有 ${makeupWithoutNote} 条补卡记录缺少备注。`);
-  if (overLimitMonths.length > 0) {
-    blockers.push(`补卡记录在 ${overLimitMonths.join("、")} 超过每月 2 次上限。`);
-  }
-  if (blockers.length > 0) {
-    blockers.push("这是现有文献补卡触发器带来的恢复限制；本次不会改动任何数据。");
-  }
-  return blockers;
+export function getBackupRestoreBlockers(_payload: BackupPayload, _today: string): string[] {
+  return [];
 }

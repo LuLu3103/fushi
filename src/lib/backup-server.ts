@@ -2,11 +2,15 @@
  * 学习数据备份的服务端实现（仅供 Route Handler / 服务端测试使用，不要从客户端组件 import）。
  *
  * 安全边界：
- * - 导出、删除、写入全部使用“当前登录用户”的 Supabase 客户端（JWT + RLS）。
+ * - 导出、快照、数据库引用预检以及除 literature_records 外的删除/写入全部使用
+ *   “当前登录用户”的 Supabase 客户端（JWT + RLS）。
  * - 不采用备份里的 user_id / owner_id；写入前统一改写为 auth 用户，删除时也按 auth 用户过滤。
- * - 唯一例外：flashcard_reviews 在现有迁移里只有 select / insert 的 RLS policy，没有 delete policy，
- *   登录用户无法清理旧的复习记录。为了完成“覆盖恢复”，该表的删除使用 service role 客户端，
- *   且限定 .eq("user_id", userId)，不读写其它用户的数据；其它所有表仍走 RLS。
+ * - 唯一使用 service role 客户端的地方是 literature_records 的删除、写入与失败回滚：
+ *   202612260004 为 validate_literature_record() 增加了仅 auth.role() = 'service_role' 可用的
+ *   恢复路径，才能原样写回历史日期、原有 is_makeup / makeup_note 的文献记录。该客户端不会用于
+ *   其它表；删除按 .eq("user_id", userId) 限定，写入行统一改写并校验为当前登录用户。
+ * - flashcard_reviews 的本人 DELETE 由 202612260004 的 RLS policy 放行，清理和其它表一样走用户客户端。
+ * - 未配置 SUPABASE_SERVICE_ROLE_KEY 时，恢复会在任何改动之前返回 503；导出不需要该 key。
  */
 
 import { createClient as createAdminBaseClient, type SupabaseClient } from "@supabase/supabase-js";
@@ -18,7 +22,6 @@ import {
   BACKUP_TABLES,
   countBackupRows,
   createBackupPayload,
-  getBackupRestoreBlockers,
   getBackupTableDefinition,
   prepareRowsForRestore,
   validateBackupPayload,
@@ -27,7 +30,6 @@ import {
   type BackupTableName,
   type BackupTables,
 } from "./backup";
-import { todayShanghai } from "./study";
 
 /** 每页读取行数；循环里用实际累计行数作为下一次 range 起点，兼容服务端 max-rows 更小的情况。 */
 const FETCH_PAGE_SIZE = 500;
@@ -112,7 +114,10 @@ function databaseError(action: "写入" | "清理", table: BackupTableName, erro
       reason = "数据库处理超时";
       break;
     case "P0001":
-      reason = "不符合当前业务规则（例如文献补卡限制）";
+      reason =
+        table === "literature_records"
+          ? "不符合当前数据库业务规则（恢复历史文献打卡前请确认已应用 202612260004 迁移）"
+          : "不符合当前数据库业务规则";
       break;
     default:
       reason = "数据库返回错误";
@@ -203,10 +208,12 @@ async function countOwnRows(supabase: SupabaseClient, table: BackupTableName, us
 }
 
 /**
- * 仅用于删除 flashcard_reviews。此表没有 RLS DELETE policy，普通登录用户删不掉；
- * service role 客户端在创建失败（未配置 key）时返回 null，由调用方在改动任何数据前中止。
+ * 仅用于 literature_records 的恢复写入（删除、插入、失败回滚），走 202612260004 中
+ * validate_literature_record() 仅 auth.role() = 'service_role' 可用的恢复路径。
+ * 未配置 SUPABASE_SERVICE_ROLE_KEY（或服务端 Supabase 环境不完整）时返回 null，
+ * 由调用方在改动任何数据前中止。该客户端绝不可传给其它表或用于无 user_id 过滤的查询。
  */
-function createReviewCleanupClient(): SupabaseClient | null {
+function createBackupAdminClient(): SupabaseClient | null {
   try {
     const env = getPublicSupabaseEnv();
     return createAdminBaseClient(env.url, getServiceRoleKey(), {
@@ -220,24 +227,26 @@ function createReviewCleanupClient(): SupabaseClient | null {
 /** 删除当前用户在某表的全部行，并校验确实删到 0 行（RLS 拒绝时 delete 可能静默返回 0 行）。 */
 async function deleteOwnRows(
   supabase: SupabaseClient,
-  reviewCleanupClient: SupabaseClient | null,
+  admin: SupabaseClient | null,
   table: BackupTableName,
   userId: string,
 ): Promise<void> {
   const def = getBackupTableDefinition(table);
   let error: DbErrorLike | null = null;
 
-  if (table === "flashcard_reviews") {
-    if (!reviewCleanupClient) {
+  if (table === "literature_records") {
+    if (!admin) {
       throw new BackupServiceError(
-        "当前账号的闪卡复习记录无法通过普通登录权限清理，且服务端未配置 SUPABASE_SERVICE_ROLE_KEY，无法安全执行覆盖恢复。",
-        { status: 503, code: "REVIEW_CLEANUP_UNAVAILABLE" },
+        "服务端未配置 SUPABASE_SERVICE_ROLE_KEY，无法通过专用恢复路径写入文献打卡。",
+        { status: 503, code: "SERVICE_ROLE_UNAVAILABLE" },
       );
     }
-    // 此分支是唯一使用 service role 的地方，严格限定为当前用户自己的复习记录。
-    const result = await reviewCleanupClient.from("flashcard_reviews").delete().eq("user_id", userId);
+    // service role 会绕过 RLS，必须显式限定当前登录用户，绝不能删除别人的文献记录。
+    const result = await admin.from("literature_records").delete().eq("user_id", userId);
     error = result.error;
   } else {
+    // flashcard_reviews 的本人 DELETE 已由 202612260004 的 policy 放行，
+    // 与其它表一样使用登录用户客户端 + RLS，且按归属列限定当前用户。
     const result = await supabase.from(def.name).delete().eq(def.ownerColumn, userId);
     error = result.error;
   }
@@ -255,10 +264,37 @@ async function deleteOwnRows(
 
 async function insertOwnRows(
   supabase: SupabaseClient,
+  admin: SupabaseClient | null,
   table: BackupTableName,
   rows: BackupRow[],
+  userId: string,
 ): Promise<void> {
   const def = getBackupTableDefinition(table);
+
+  if (table === "literature_records") {
+    if (!admin) {
+      throw new BackupServiceError(
+        "服务端未配置 SUPABASE_SERVICE_ROLE_KEY，无法通过专用恢复路径写入文献打卡。",
+        { status: 503, code: "SERVICE_ROLE_UNAVAILABLE" },
+      );
+    }
+    // service role 绕过 RLS：写入前逐行确认归属列已被 prepareRowsForRestore 改写为当前登录用户。
+    // 任何一行归属不符都立即停止，绝不跨用户写入。
+    for (const row of rows) {
+      if (row.user_id !== userId) {
+        throw new BackupServiceError("写入“文献打卡”失败：存在不属于当前登录用户的记录，已停止写入。", {
+          status: 500,
+          code: "OWNER_MISMATCH",
+        });
+      }
+    }
+    for (const part of chunk(rows, INSERT_CHUNK_SIZE)) {
+      const { error } = await admin.from("literature_records").insert(part);
+      if (error) throw databaseError("写入", table, error);
+    }
+    return;
+  }
+
   for (const part of chunk(rows, INSERT_CHUNK_SIZE)) {
     const { error } = await supabase.from(def.name).insert(part);
     if (error) throw databaseError("写入", table, error);
@@ -270,11 +306,12 @@ async function insertOwnRows(
  * 先按 BACKUP_DELETE_ORDER 清空本人行，再按 BACKUP_INSERT_ORDER 写入，最后逐表核对行数。
  * touched 记录“已经尝试/完成删除”的表，供失败时只回滚被改动过的表。
  * markTouchedBeforeDelete=false 用于 literature_records：它的删除是单条原子语句，
- * 若删除直接报错，表内容未变，就不应标记为已改动（其快照可能受触发器限制，不能无谓重写）。
+ * 若删除直接报错，表内容未变，就不应标记为已改动，避免无谓地重写快照。
+ * 只有 literature_records 的删除/写入走 admin（service role）；其余表始终走传入的用户客户端。
  */
 async function replaceScopedTables(
   supabase: SupabaseClient,
-  reviewCleanupClient: SupabaseClient | null,
+  admin: SupabaseClient | null,
   userId: string,
   tables: BackupTables,
   names: ReadonlySet<BackupTableName>,
@@ -285,14 +322,14 @@ async function replaceScopedTables(
   for (const table of BACKUP_DELETE_ORDER) {
     if (!names.has(table)) continue;
     if (markBefore) touched.add(table);
-    await deleteOwnRows(supabase, reviewCleanupClient, table, userId);
+    await deleteOwnRows(supabase, admin, table, userId);
     touched.add(table);
   }
 
   const prepared = prepareRowsForRestore(tables, userId);
   for (const table of BACKUP_INSERT_ORDER) {
     if (!names.has(table)) continue;
-    await insertOwnRows(supabase, table, prepared[table]);
+    await insertOwnRows(supabase, admin, table, prepared[table], userId);
   }
 
   for (const def of BACKUP_TABLES) {
@@ -450,8 +487,10 @@ function failure(
 /**
  * 覆盖恢复当前用户的全部学习数据。
  *
- * 流程：格式/类型/唯一性/内部引用校验 → 文献触发器规则预检 → 抓取当前完整快照
+ * 流程：格式/类型/唯一性/内部引用校验 → 检查恢复所需的 service role 配置 → 抓取当前完整快照
  * → 数据库引用预检 → 删除本人旧数据 → 按父→子顺序写入 → 逐表核对行数。
+ * 文献打卡不再做触发器规则预检：202612260004 起由 service role 客户端的专用恢复路径写入，
+ * 历史日期与原有补卡标记均可原样恢复；其它表仍使用用户 client 的 RLS。
  * 任一步失败都会用同一套“删除+写入”函数把快照写回；回滚也失败时返回 rolledBack=false
  * 和明确提示。Supabase/PostgREST 不支持跨请求事务，因此这是“快照 + 补偿回滚”，不是原子事务。
  */
@@ -466,13 +505,15 @@ export async function restoreUserBackup(
   }
   const safePayload = validation.payload;
 
-  const blockers = getBackupRestoreBlockers(safePayload, todayShanghai());
-  if (blockers.length > 0) {
+  // literature_records 的删除/写入/回滚统一走 service role 的专用触发器恢复路径（0004 迁移），
+  // 所以任何恢复都需要该 key。缺失时必须在抓取快照与改动任何数据之前返回 503。
+  const admin = createBackupAdminClient();
+  if (!admin) {
     return failure(
       "preflight",
-      400,
-      "RESTORE_BLOCKED_BY_DB_RULES",
-      `该备份当前无法直接恢复：${blockers.join(" ")}`,
+      503,
+      "SERVICE_ROLE_UNAVAILABLE",
+      "服务端未配置 SUPABASE_SERVICE_ROLE_KEY，无法通过专用恢复路径写入文献打卡。为保护现有数据，本次未执行任何删除或写入；请先在服务端环境变量中配置该 key 并确认已应用 202612260004 迁移。",
       null,
     );
   }
@@ -502,20 +543,7 @@ export async function restoreUserBackup(
     );
   }
 
-  const needsReviewCleanup =
-    snapshot.flashcard_reviews.length > 0 || safePayload.tables.flashcard_reviews.length > 0;
-  const reviewCleanupClient = needsReviewCleanup ? createReviewCleanupClient() : null;
-  if (needsReviewCleanup && !reviewCleanupClient) {
-    return failure(
-      "preflight",
-      503,
-      "REVIEW_CLEANUP_UNAVAILABLE",
-      "覆盖恢复需要清理旧的闪卡复习记录；现有数据库策略下该表只能由服务端以受限方式清理，但服务端未配置 SUPABASE_SERVICE_ROLE_KEY，因此无法安全恢复。本次未改动任何数据。",
-      null,
-    );
-  }
-
-  // literature_records 单独放在最后替换：它的现有触发器对历史记录很敏感，
+  // literature_records 单独放在最后替换：它的写入走 service role 的专用恢复路径，
   // 若其它表就先失败，回滚时不应也无须触碰文献记录。
   const coreTableNames = new Set<BackupTableName>(
     BACKUP_TABLES.map((def) => def.name).filter((name) => name !== "literature_records"),
@@ -526,7 +554,7 @@ export async function restoreUserBackup(
   try {
     await replaceScopedTables(
       supabase,
-      reviewCleanupClient,
+      admin,
       userId,
       safePayload.tables,
       coreTableNames,
@@ -534,7 +562,7 @@ export async function restoreUserBackup(
     );
     await replaceScopedTables(
       supabase,
-      reviewCleanupClient,
+      admin,
       userId,
       safePayload.tables,
       literatureTableNames,
@@ -559,7 +587,7 @@ export async function restoreUserBackup(
       if (touchedCore.size > 0) {
         await replaceScopedTables(
           supabase,
-          reviewCleanupClient,
+          admin,
           userId,
           snapshot,
           touchedCore,
@@ -568,13 +596,14 @@ export async function restoreUserBackup(
       }
       if (touched.has("literature_records")) {
         // 文献记录如果其实仍与快照一致（例如删除尚未成功），就不要重写，
-        // 避免现有补卡触发器拒绝快照里无法重新插入的历史正常打卡。
+        // 否则用同一套 service role 恢复路径把快照中的历史文献记录写回。
+        // 此处读取仍使用用户 client（RLS + 归属过滤），不使用 admin 读数据。
         const currentLiterature = await fetchOwnTableRows(supabase, "literature_records", userId);
         const expectedLiterature = prepareRowsForRestore(snapshot, userId).literature_records;
         if (!rowsExactlyEqual(currentLiterature, expectedLiterature)) {
           await replaceScopedTables(
             supabase,
-            reviewCleanupClient,
+            admin,
             userId,
             snapshot,
             literatureTableNames,
