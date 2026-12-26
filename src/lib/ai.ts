@@ -1,4 +1,14 @@
 import type { MockTurnResponse, SpeakingFeedback } from "./types";
+import {
+  DEFAULT_AI_BASE_URL,
+  DEFAULT_AI_MODEL,
+  buildChatCompletionsUrl,
+  isMockAIEnabled,
+  normalizeBaseUrl,
+  normalizeModel,
+  resolveAIConfigFromEnv,
+  shouldRetryWithoutResponseFormat,
+} from "./ai-config";
 
 export class AIServiceError extends Error {
   status: number;
@@ -11,24 +21,54 @@ export class AIServiceError extends Error {
 
 type ChatMessage = { role: "system" | "user" | "assistant"; content: string };
 
-const DEEPSEEK_TIMEOUT_MS = 50_000;
+/** 设置页 / 环境变量解析出的完整服务商配置；只在服务端内存中使用。 */
+export type AIClientConfig = { apiKey: string; baseUrl: string; model: string };
+
+/**
+ * 调用方可传入完整配置 {apiKey, baseUrl, model}；
+ * 兼容旧式 apiKey 字符串（baseUrl/model 回退环境变量）或完全缺省（仅使用环境变量）。
+ */
+export type AIClientConfigInput =
+  | { apiKey?: string | null; baseUrl?: string | null; model?: string | null }
+  | string
+  | null
+  | undefined;
+
+const AI_REQUEST_TIMEOUT_MS = 50_000;
 
 export const AI_NOT_CONFIGURED_MESSAGE =
-  "DeepSeek 尚未配置：请到网站“设置”页填写 DeepSeek API Key，或在服务端环境变量中配置 DEEPSEEK_API_KEY。";
-
-function envDeepSeekKey(): string | null {
-  const key = process.env.DEEPSEEK_API_KEY?.trim();
-  return key && !key.includes("YOUR_DEEPSEEK") ? key : null;
-}
+  "AI 服务尚未配置：请到网站“设置”页选择服务商并填写 API Key 与 Base URL，或在服务端环境变量中配置 AI_API_KEY。";
 
 /** 仅当显式设置 AI_MOCK_RESPONSES=true 时启用；用于离线走查与自动化测试。 */
 export function useMockAI(): boolean {
-  return process.env.AI_MOCK_RESPONSES === "true";
+  return isMockAIEnabled(process.env);
 }
 
-/** 兼容旧的同步环境变量判断；包含站内 cookie 的异步解析请使用 ai-key.ts 的 resolveAIKey。 */
+/** 兼容旧的同步环境变量判断；包含站内 cookie 的异步解析请使用 ai-key.ts 的 resolveAIConfig。 */
 export function isAIConfigured(): boolean {
-  return useMockAI() || envDeepSeekKey() !== null;
+  return resolveAIConfigFromEnv(process.env).source !== "none";
+}
+
+function resolveClientConfig(config?: AIClientConfigInput): AIClientConfig | null {
+  if (typeof config === "string") {
+    const apiKey = config.trim();
+    if (!apiKey) return null;
+    // 旧式调用只传 apiKey 字符串：baseUrl/model 继续取服务端环境变量（旧行为）。
+    const envConfig = resolveAIConfigFromEnv(process.env);
+    return { apiKey, baseUrl: envConfig.baseUrl, model: envConfig.model };
+  }
+  if (config) {
+    const apiKey = typeof config.apiKey === "string" ? config.apiKey.trim() : "";
+    if (!apiKey) return null;
+    return {
+      apiKey,
+      baseUrl: normalizeBaseUrl(config.baseUrl) ?? DEFAULT_AI_BASE_URL,
+      model: normalizeModel(config.model) ?? DEFAULT_AI_MODEL,
+    };
+  }
+  const envConfig = resolveAIConfigFromEnv(process.env);
+  if (!envConfig.key) return null;
+  return { apiKey: envConfig.key, baseUrl: envConfig.baseUrl, model: envConfig.model };
 }
 
 function extractJsonObject(text: string): unknown {
@@ -59,69 +99,116 @@ function extractJsonObject(text: string): unknown {
   throw new AIServiceError("AI 返回格式不符合预期，请重试一次。");
 }
 
+type ChatCompletionRequestBody = {
+  model: string;
+  messages: ChatMessage[];
+  temperature: number;
+  max_tokens: number;
+  response_format?: { type: "json_object" };
+};
+
+/**
+ * 调用任意 OpenAI 兼容的 /chat/completions 接口。
+ *
+ * 默认请求 response_format=json_object；若服务商返回 400/422（或错误文本明确表示不支持），
+ * 去掉该字段后重试一次，仍走同一套 JSON 提取与校验。其他错误不重试。
+ * 两次尝试共享同一个 50s 超时；错误信息与日志不包含 API Key 或上游响应正文。
+ */
+export async function callAICompatible(
+  messages: ChatMessage[],
+  maxTokens: number,
+  temperature: number,
+  rawConfig?: AIClientConfigInput,
+): Promise<unknown> {
+  const config = resolveClientConfig(rawConfig);
+  if (!config) throw new AIServiceError(AI_NOT_CONFIGURED_MESSAGE, 503);
+  const endpoint = buildChatCompletionsUrl(config.baseUrl);
+  const controller = new AbortController();
+  const timeout = setTimeout(() => controller.abort(), AI_REQUEST_TIMEOUT_MS);
+
+  const send = (withResponseFormat: boolean) => {
+    const body: ChatCompletionRequestBody = {
+      model: config.model,
+      messages,
+      temperature,
+      max_tokens: maxTokens,
+    };
+    if (withResponseFormat) body.response_format = { type: "json_object" };
+    return fetch(endpoint, {
+      method: "POST",
+      headers: {
+        Authorization: `Bearer ${config.apiKey}`,
+        "Content-Type": "application/json",
+      },
+      body: JSON.stringify(body),
+      signal: controller.signal,
+      cache: "no-store",
+    });
+  };
+
+  try {
+    let response: Response;
+    try {
+      response = await send(true);
+      if (!response.ok) {
+        // 只在读取错误文本用于判断是否缺少 response_format 支持时消费正文，之后不回传。
+        const errorText = await response.text().catch(() => "");
+        if (shouldRetryWithoutResponseFormat(response.status, errorText)) {
+          console.warn(`[ai] retry without response_format after HTTP ${response.status}`);
+          response = await send(false);
+        }
+      }
+    } catch (error) {
+      if (error instanceof Error && error.name === "AbortError") {
+        throw new AIServiceError("AI 响应超时，请稍后重试；你的输入仍保留在页面上。", 504);
+      }
+      throw new AIServiceError("无法连接 AI 服务，请检查网络或 Base URL 后重试。", 502);
+    }
+
+    if (!response.ok) {
+      // 不把上游响应正文（可能含内部信息）透传到页面或日志，只记录状态码。
+      console.error(`[ai] request failed with status ${response.status}`);
+      if (response.status === 401) {
+        throw new AIServiceError(
+          "AI 服务的 API Key 无效或已失效，请到网站“设置”页检查后重新保存，或检查服务端环境变量配置。",
+          502,
+        );
+      }
+      if (response.status === 429) throw new AIServiceError("AI 服务请求过于频繁，请稍等片刻再试。", 502);
+      if (response.status === 400 || response.status === 404 || response.status === 422) {
+        throw new AIServiceError(
+          "AI 服务拒绝了本次请求，请到“设置”页检查模型名称、Base URL 与 API Key 是否正确。",
+          502,
+        );
+      }
+      throw new AIServiceError("AI 服务暂时不可用，请稍后重试。", 502);
+    }
+
+    let payload: { choices?: { message?: { content?: unknown } }[] };
+    try {
+      payload = (await response.json()) as typeof payload;
+    } catch (error) {
+      if (error instanceof Error && error.name === "AbortError") {
+        throw new AIServiceError("AI 响应超时，请稍后重试；你的输入仍保留在页面上。", 504);
+      }
+      throw new AIServiceError("AI 返回内容无法解析，请重试。");
+    }
+    const content = payload.choices?.[0]?.message?.content;
+    if (typeof content !== "string") throw new AIServiceError("AI 没有返回可用的反馈，请重试。");
+    return extractJsonObject(content);
+  } finally {
+    clearTimeout(timeout);
+  }
+}
+
+/** 旧导出名的兼容入口；内部与 callAICompatible 相同。 */
 export async function callDeepSeek(
   messages: ChatMessage[],
   maxTokens: number,
   temperature: number,
-  apiKey?: string | null,
+  config?: AIClientConfigInput,
 ): Promise<unknown> {
-  const key = apiKey?.trim() || envDeepSeekKey();
-  if (!key) {
-    throw new AIServiceError(AI_NOT_CONFIGURED_MESSAGE, 503);
-  }
-  const baseUrl = (process.env.DEEPSEEK_BASE_URL?.trim() || "https://api.deepseek.com").replace(/\/+$/, "");
-  const model = process.env.DEEPSEEK_MODEL?.trim() || "deepseek-chat";
-  const controller = new AbortController();
-  const timeout = setTimeout(() => controller.abort(), DEEPSEEK_TIMEOUT_MS);
-  let response: Response;
-  try {
-    response = await fetch(`${baseUrl}/chat/completions`, {
-      method: "POST",
-      headers: {
-        Authorization: `Bearer ${key}`,
-        "Content-Type": "application/json",
-      },
-      body: JSON.stringify({
-        model,
-        messages,
-        temperature,
-        max_tokens: maxTokens,
-        response_format: { type: "json_object" },
-      }),
-      signal: controller.signal,
-      cache: "no-store",
-    });
-  } catch (error) {
-    if (error instanceof Error && error.name === "AbortError") {
-      throw new AIServiceError("AI 响应超时，请稍后重试；你的输入仍保留在页面上。", 504);
-    }
-    throw new AIServiceError("无法连接 DeepSeek 服务，请检查网络或稍后重试。", 502);
-  } finally {
-    clearTimeout(timeout);
-  }
-
-  if (!response.ok) {
-    // 不把上游响应中可能出现的内部信息直接透传到页面。
-    console.error(`[DeepSeek] request failed with status ${response.status}`);
-    if (response.status === 401) {
-      throw new AIServiceError(
-        "DeepSeek API Key 无效或已失效，请到网站“设置”页检查后重新保存，或检查服务端环境变量配置。",
-        502,
-      );
-    }
-    if (response.status === 429) throw new AIServiceError("DeepSeek 请求过于频繁，请稍等片刻再试。", 502);
-    throw new AIServiceError("DeepSeek 服务暂时不可用，请稍后重试。", 502);
-  }
-
-  let payload: { choices?: { message?: { content?: unknown } }[] };
-  try {
-    payload = (await response.json()) as typeof payload;
-  } catch {
-    throw new AIServiceError("DeepSeek 返回内容无法解析，请重试。");
-  }
-  const content = payload.choices?.[0]?.message?.content;
-  if (typeof content !== "string") throw new AIServiceError("DeepSeek 没有返回可用的反馈，请重试。");
-  return extractJsonObject(content);
+  return callAICompatible(messages, maxTokens, temperature, config);
 }
 
 function cleanString(value: unknown, maxLength = 2000): string {
@@ -192,9 +279,9 @@ export async function getSpeakingFeedback(input: {
   prompts: string[];
   referenceAnswer: string;
   answer: string;
-}, apiKey?: string | null): Promise<SpeakingFeedback> {
+}, config?: AIClientConfigInput): Promise<SpeakingFeedback> {
   if (useMockAI()) return mockSpeakingFeedback(input.answer);
-  const raw = await callDeepSeek(speakingFeedbackPrompt(input), 1200, 0.4, apiKey);
+  const raw = await callAICompatible(speakingFeedbackPrompt(input), 1200, 0.4, config);
   return parseSpeakingFeedback(raw);
 }
 
@@ -284,9 +371,9 @@ export function parseMockTurn(raw: unknown, isFinal: boolean): MockTurnResponse 
   return { feedback, next_followup: next, closing: null, improvement_points: [] };
 }
 
-export async function getMockTurn(input: MockPromptInput, apiKey?: string | null): Promise<MockTurnResponse> {
+export async function getMockTurn(input: MockPromptInput, config?: AIClientConfigInput): Promise<MockTurnResponse> {
   if (useMockAI()) return mockMockTurn(input);
-  const raw = await callDeepSeek(mockTurnPrompt(input), 1300, input.mode === "stress" ? 0.55 : 0.45, apiKey);
+  const raw = await callAICompatible(mockTurnPrompt(input), 1300, input.mode === "stress" ? 0.55 : 0.45, config);
   return parseMockTurn(raw, input.isFinal);
 }
 

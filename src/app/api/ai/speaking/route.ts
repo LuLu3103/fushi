@@ -1,7 +1,7 @@
 import { NextResponse } from "next/server";
 import { createClient } from "@/lib/supabase/server";
 import { AIServiceError, AI_NOT_CONFIGURED_MESSAGE, getSpeakingFeedback, useMockAI } from "@/lib/ai";
-import { resolveAIKey } from "@/lib/ai-key";
+import { resolveAIConfig } from "@/lib/ai-key";
 
 export const runtime = "nodejs";
 export const maxDuration = 60;
@@ -25,7 +25,7 @@ export async function POST(request: Request) {
     } = await supabase.auth.getUser();
     if (!user) return NextResponse.json({ error: "请先登录后再提交练习。" }, { status: 401 });
 
-    const ai = await resolveAIKey();
+    const ai = await resolveAIConfig();
     if (ai.source === "none") {
       return NextResponse.json({ error: AI_NOT_CONFIGURED_MESSAGE }, { status: 503 });
     }
@@ -45,7 +45,11 @@ export async function POST(request: Request) {
       prompts,
       referenceAnswer: question.reference_answer,
       answer,
-    }, ai.key);
+    }, {
+      apiKey: ai.key,
+      baseUrl: ai.baseUrl,
+      model: ai.model,
+    });
 
     const { data: attempt, error: insertError } = await supabase
       .from("speaking_attempts")

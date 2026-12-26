@@ -2,7 +2,7 @@
 
 > 把《临床肿瘤学》教材精读、英文文献打卡、复试英语口语与模拟面试，收进一个每天能闭环的个人备考工作台。
 
-**当前状态：本地开发完成；尚未推送到 GitHub，也尚未部署。** 推送与部署会在你确认后再执行。云端建表、题库与教材导入、DeepSeek 真实反馈联调，需要你先在本机 `.env.local` 中填好自己的 Supabase 凭据，并完成下方“本地启动”；DeepSeek 凭据可配置在服务端环境变量，也可以在登录后的“设置”页填写。本文档不提供、也不虚构任何线上 URL 或账号；测试、构建与云端联调是否通过，请以你实际运行的结果为准。
+**当前状态：本地开发完成；尚未推送到 GitHub，也尚未部署。** 推送与部署会在你确认后再执行。云端建表、题库与教材导入、AI 真实反馈联调，需要你先在本机 `.env.local` 中填好自己的 Supabase 凭据，并完成下方“本地启动”；AI 服务配置可写在服务端环境变量，也可以在登录后的“设置”页选择 DeepSeek、OpenAI、通义千问、智谱、Kimi、硅基流动或自定义的 OpenAI 兼容服务商。本文档不提供、也不虚构任何线上 URL 或账号；测试、构建与云端联调是否通过，请以你实际运行的结果为准。
 
 ## 功能总览
 
@@ -16,9 +16,12 @@
 
 **系统设置 `/settings`**
 
-- 在站内填写 DeepSeek API Key，输入框可显示/隐藏，保存后清空；页面只展示当前配置来源，不读取或回显已有 Key。
-- 保存前会校验长度 8–300 个字符且不能含空格或换行。Key 由服务端用 AES-256-GCM 加密，写入 HttpOnly、SameSite=Lax、Path=/ 的 `study_ai_key` cookie，有效期 30 天；`Secure` 仅在请求为 HTTPS 时设置，兼容本地 HTTP 开发。
-- 生效优先级：`AI_MOCK_RESPONSES=true`（演示模式）→ 服务端 `DEEPSEEK_API_KEY` → 站内保存的加密 cookie → 未配置。环境变量优先；正式部署推荐也在 Vercel 环境变量设置 `DEEPSEEK_API_KEY`。
+- 可配置任意 OpenAI 兼容的 AI 服务商：预设含 DeepSeek、OpenAI、通义千问 / 阿里云百炼、智谱 BigModel、Kimi / 月之暗面、硅基流动与“自定义”。预设只填入 Base URL 与常用模型，实际可用模型以服务商为准；也可手动填写 Base URL、模型。
+- API Key 密码输入框可显示/隐藏；已保存过 Key 时留空表示只更新 Base URL 与模型，填写新 Key 才会覆盖；页面只展示当前配置来源，不读取或回显已有 Key。
+- 校验：Base URL 须为 http/https 地址（允许 localhost，最多 2048 个字符，不支持 query、锚点或内嵌账号密码），模型 1–120 个字符且不能含换行，API Key 8–300 个字符且不能含空格或换行；应用会在 Base URL 后追加 `/chat/completions`。
+- 站内配置经服务端 AES-256-GCM 加密，写入 HttpOnly、SameSite=Lax、Path=/ 的 `study_ai_key`（API Key）与 `study_ai_config`（Base URL 与模型，不含 Key）cookie，有效期 30 天；`Secure` 仅在 HTTPS 时设置，兼容本地 HTTP 开发。两类 cookie 的加密密钥与 AAD 按用途分离。
+- 生效优先级：`AI_MOCK_RESPONSES=true`（演示模式）→ 服务端 `AI_API_KEY`（兼容旧 `DEEPSEEK_API_KEY`）→ 当前浏览器保存的加密 cookie → 未配置。环境变量优先，正式部署推荐在 Vercel 环境变量设置 `AI_API_KEY` / `AI_BASE_URL` / `AI_MODEL`。Key 来自 cookie 时，Base URL 与模型只使用同一浏览器保存的 cookie 配置（旧版只有 `study_ai_key` 时回退 DeepSeek 默认值），不会被 `.env.local` 的 `DEEPSEEK_BASE_URL` / `DEEPSEEK_MODEL` 覆盖。
+- 若服务商不接受 `response_format: {"type":"json_object"}`：首次请求返回 400/422 或错误明确提示不支持时，自动去掉该字段重试一次，仍使用原有 JSON 提取与校验；其他错误不重试，整体超时 50 秒。
 - 清除浏览器数据、更换浏览器或服务端 `SUPABASE_SERVICE_ROLE_KEY` 变更后，已保存的 cookie 会失效，需要重新填写。页面提供“打开口语练习测试”的快捷入口。
 
 **教材学习**
@@ -60,7 +63,7 @@
 - Next.js 15 App Router + React 19 + TypeScript 5 + Tailwind CSS v4
 - Supabase：PostgreSQL、Auth、Storage（`@supabase/ssr`、`@supabase/supabase-js`）
 - Markdown：`react-markdown`、`remark-gfm`、`remark-math`、`rehype-katex`、`katex`
-- DeepSeek Chat Completions API（仅服务端调用）
+- OpenAI 兼容 Chat Completions API（仅服务端调用；默认 DeepSeek，可切换其他服务商）
 - 工具与测试：Node.js 脚本（ESM）、`pg`、`pdf-lib`、Vitest
 
 ```text
@@ -72,11 +75,12 @@ src/app/                  页面与 API 路由
   api/                    ai/speaking、mock、mock/question、settings/ai-key、textbook/pdf
 src/components/           通用 UI、AppShell、Markdown 渲染、口语反馈、表达收藏弹窗
 src/lib/                  常量、日期/打卡纯函数（study.ts）、AI 提示与解析（ai.ts）、
-                          AI Key 加密与解析（ai-key-crypto.ts、ai-key.ts）、Supabase 客户端
+                          AI 服务商预设/校验/来源解析（ai-config.ts）、
+                          AI cookie 加密与解析（ai-key-crypto.ts、ai-key.ts）、Supabase 客户端
 content/                  speaking-questions.json、interview-questions.json、textbook-outline.json
 supabase/migrations/      数据表、RLS、RPC、约束与触发器（按文件名顺序执行：202612260001_init.sql 初始化、202612260002_fix_review_flashcard.sql 闪卡函数修复）
 scripts/                  apply-schema、seed-questions、build-textbook、import-textbook 及 scripts/lib
-tests/                    Vitest 单元测试（study.ts、AI 返回解析与演示反馈、AI Key 加密）
+tests/                    Vitest 单元测试（study.ts、AI 返回解析与演示反馈、AI 服务商配置与回退、AI Key 加密）
 docs/                     教材整理审计、内容复核、人工验收清单
 教材/                     本地原始 PDF、MinerU JSON、Markdown、派生正文与拆分 PDF（被 .gitignore 排除）
 ```
@@ -97,15 +101,16 @@ docs/                     教材整理审计、内容复核、人工验收清单
    | --- | --- | --- |
    | `NEXT_PUBLIC_SUPABASE_URL` | Supabase → Project Settings → API 的 Project URL | 浏览器端使用的 Supabase 地址；会进入前端代码，但地址本身可公开，权限由 RLS 控制。 |
    | `NEXT_PUBLIC_SUPABASE_ANON_KEY` | 同上：anon / publishable key | 浏览器端公开 key，不是 service role。 |
-   | `SUPABASE_SERVICE_ROLE_KEY` | 同上：service_role / secret key | **仅服务端与本地导入脚本使用**；生成 PDF 签名链接、导入题库/教材，以及派生站内 DeepSeek Key cookie 的加密密钥（HKDF-SHA256）。变更该值会使已保存的站内 Key 失效。不要加 `NEXT_PUBLIC_` 前缀。 |
+   | `SUPABASE_SERVICE_ROLE_KEY` | 同上：service_role / secret key | **仅服务端与本地导入脚本使用**；生成 PDF 签名链接、导入题库/教材，以及派生站内 AI Key / 服务商配置 cookie 的加密密钥（HKDF-SHA256）。变更该值会使已保存的站内 Key 与配置失效。不要加 `NEXT_PUBLIC_` 前缀。 |
    | `SUPABASE_DB_URL` | Supabase → Connect → Postgres 连接串（Session pooler 或直连，含数据库密码，按连接串提示保留 `sslmode=require`） | **只用于本地 `npm run db:apply`**，不要放到 Vercel，也不是运行时变量。 |
-   | `DEEPSEEK_API_KEY` | DeepSeek 开放平台的 API Keys | 可选，仅服务端；配置后优先于“设置”页保存的站内 Key，正式部署推荐使用。不要加 `NEXT_PUBLIC_` 前缀。 |
-   | `DEEPSEEK_BASE_URL` | 默认 `https://api.deepseek.com` | 仅服务端；不修改时保持 `.env.example` 默认值即可。 |
-   | `DEEPSEEK_MODEL` | 默认 `deepseek-chat` | 仅服务端。 |
+   | `AI_API_KEY` | 任一所选服务商的 API Key | 可选，仅服务端；配置后优先于“设置”页保存的站内 Key，正式部署推荐使用。不要加 `NEXT_PUBLIC_` 前缀。 |
+   | `AI_BASE_URL` | 默认 `https://api.deepseek.com` | 仅服务端；OpenAI 兼容 Base URL，应用会追加 `/chat/completions`，例如 `https://api.openai.com/v1`。只在 Key 来自环境变量时使用。 |
+   | `AI_MODEL` | 默认 `deepseek-chat` | 仅服务端；模型名以所选服务商为准。 |
+   | `DEEPSEEK_API_KEY` / `DEEPSEEK_BASE_URL` / `DEEPSEEK_MODEL` | 旧版兼容别名 | 未设置对应的 `AI_*` 时作为回退；仍是仅服务端变量，新部署请改用 `AI_*`。 |
    | `AI_MOCK_RESPONSES` | `false`（默认） | `true` 只用于离线界面走查或自动化测试，会返回确定性的“演示反馈”；正常使用与生产必须为 `false`。 |
    | `SUPABASE_TEXTBOOK_BUCKET` | 可选，默认 `textbook-pdf` | 教材 PDF 的私有 bucket 名；如改名，本地导入和部署环境必须一致。 |
 
-   只有 `NEXT_PUBLIC_SUPABASE_URL` 与 `NEXT_PUBLIC_SUPABASE_ANON_KEY` 使用 `NEXT_PUBLIC_` 前缀。任何 service role、数据库连接串或 DeepSeek 密钥都**不得**写成 `NEXT_PUBLIC_*`——这类变量会被打包进浏览器代码；也不要把真实密钥写进文档或 `.env.example`。
+   只有 `NEXT_PUBLIC_SUPABASE_URL` 与 `NEXT_PUBLIC_SUPABASE_ANON_KEY` 使用 `NEXT_PUBLIC_` 前缀。任何 service role、数据库连接串或 AI 服务 API Key 都**不得**写成 `NEXT_PUBLIC_*`——这类变量会被打包进浏览器代码；也不要把真实密钥写进文档或 `.env.example`。
 
 3. 初始化数据库。确保 Supabase 项目已创建、`.env.local` 已填好，然后任选一种：
 
@@ -147,7 +152,7 @@ docs/                     教材整理审计、内容复核、人工验收清单
 
    打开 <http://localhost:3000>，使用上一步创建的邮箱密码登录。
 
-8. （可选）登录后打开侧边栏“设置” `/settings`，填入自己的 DeepSeek API Key 并保存到当前浏览器；也可以只在 `.env.local` 配置 `DEEPSEEK_API_KEY`。站内 Key 加密保存在当前浏览器的 HttpOnly cookie 中，有效期 30 天，不写入 Git、数据库或 localStorage；服务端环境变量优先。可在设置页点击“打开口语练习测试”验证反馈。
+8. （可选）登录后打开侧边栏“设置” `/settings`，选择服务商预设（DeepSeek、OpenAI、通义千问、智谱、Kimi、硅基流动或自定义），填写 Base URL、模型与 API Key 并保存到当前浏览器；也可以在 `.env.local` 配置 `AI_API_KEY` / `AI_BASE_URL` / `AI_MODEL`（旧 `DEEPSEEK_*` 仍兼容）。站内 Key 与配置加密保存在当前浏览器的 HttpOnly cookie 中，有效期 30 天，不写入 Git、数据库或 localStorage；服务端环境变量优先。可在设置页点击“打开口语练习测试”验证反馈。
 
 ## 内容整理说明
 
@@ -174,7 +179,7 @@ docs/                     教材整理审计、内容复核、人工验收清单
 - **不入库的文件**：`.gitignore` 排除了 `.env.local`、`.env.*.local` 和整个 `教材/` 目录（原始 PDF、MinerU JSON、Markdown、派生正文、拆分 PDF），也排除 `_tools/`、`_cache/` 等本地临时产物。仓库里只应保留占位值的 `.env.example`；不要把真实密钥、教材原文或拆分 PDF 放进 Git、GitHub Desktop 的提交列表或公开网盘。
 - **教材与章节 PDF**：原始教材留在本地 `教材/`；章节 PDF 另存于 Supabase Storage 的私有 bucket（默认 `textbook-pdf`，public 为 `false`）。页面的“PDF 参考”请求 `/api/textbook/pdf?chapter=ch-XX`，服务端先校验登录，再用 service role 生成约 1 小时有效的签名链接；未登录访问该 API 返回 401。不要把 bucket 改成公开。
 - **RLS 隔离**：15 张应用表均启用 Row Level Security。笔记、闪卡及复习记录、文献记录、口语练习与表达、面试进度、导入的面试题、模拟场次均按 `auth.uid()` 限定为本人读写；教材内容与内置题库/口语题为登录后只读。匿名角色（anon）对应用表的相关权限已被收回。
-- **密钥与访问边界**：`SUPABASE_SERVICE_ROLE_KEY`、数据库连接串及服务端 `DEEPSEEK_API_KEY` 只放在本机 `.env.local` 或 Vercel 服务端环境变量；不要加 `NEXT_PUBLIC_` 前缀。DeepSeek 仅由 API 路由（`/api/ai/speaking`、`/api/mock/question`）在服务端调用。用户也可在登录后的“设置”页填写 DeepSeek API Key：输入仅通过同源请求提交给服务端，经 AES-256-GCM 加密后写入当前浏览器的 HttpOnly、SameSite=Lax、Path=/ cookie（30 天有效），不写入 localStorage、数据库或 Git，接口不会返回 Key 明文或密文。加密密钥由 `SUPABASE_SERVICE_ROLE_KEY` 经 HKDF-SHA256 派生；该服务端密钥变更后旧 cookie 无法解密。
+- **密钥与访问边界**：`SUPABASE_SERVICE_ROLE_KEY`、数据库连接串及服务端 AI 服务 API Key（`AI_API_KEY`，兼容 `DEEPSEEK_API_KEY`）只放在本机 `.env.local` 或 Vercel 服务端环境变量；不要加 `NEXT_PUBLIC_` 前缀。AI 仅由 API 路由（`/api/ai/speaking`、`/api/mock/question`）在服务端调用配置的 OpenAI 兼容服务商，浏览器请求体不能指定 Key 或 Base URL。用户也可在登录后的“设置”页配置服务商：API Key 与 Base URL/模型仅通过同源请求提交给服务端，经 AES-256-GCM 加密后写入当前浏览器的 HttpOnly、SameSite=Lax、Path=/ cookie（30 天有效；Key cookie 为 `study_ai_key`，配置 cookie 为 `study_ai_config`），不写入 localStorage、数据库或 Git；接口只返回是否配置、来源、Base URL、模型与是否已保存 Key 的布尔值，不会返回 Key 明文或密文。加密密钥由 `SUPABASE_SERVICE_ROLE_KEY` 经 HKDF-SHA256 派生；该服务端密钥变更后旧 cookie 无法解密。请只填写可信的 Base URL——调用时 Key 会作为 `Authorization` 头发送给该地址。
 - **`AI_MOCK_RESPONSES=true` 只用于离线走查**：此时口语反馈和模拟追问是固定的演示内容（页面会标注“演示反馈”），不调用真实模型且无需 Key；正常使用、演示给他人看和部署时都必须设为 `false`。
 - **账号**：个人使用，应用不提供注册界面；务必在 Supabase Authentication 关闭公开注册，只使用你在控制台创建并确认过的邮箱密码账号。
 
@@ -186,7 +191,7 @@ docs/                     教材整理审计、内容复核、人工验收清单
 | `npm run build` | 生产构建（Next.js）。 |
 | `npm run start` | 启动已构建的生产服务器。 |
 | `npm run typecheck` | TypeScript 类型检查（`tsc --noEmit`）。 |
-| `npm test` | Vitest 单元测试（study.ts、AI 返回解析、演示反馈、AI Key 加密等）。 |
+| `npm test` | Vitest 单元测试（study.ts、AI 返回解析、演示反馈、AI 服务商配置与回退、AI Key 加密等）。 |
 | `npm run content:build` | 从本地 PDF 书签与 MinerU JSON 重新生成派生教材和审计报告。 |
 | `npm run db:apply` | 使用 `SUPABASE_DB_URL` 应用 `supabase/migrations/` 中的 SQL。 |
 | `npm run db:seed` | 把 `content/` 中内置口语题库与面试题库按 `id` upsert 到 Supabase。 |
@@ -203,8 +208,8 @@ npm test
 npm run build
 ```
 
-- 以上是**验证命令**，不是“已通过”的结论；结果以你本地实际输出为准。`npm test` 是单元测试，覆盖日期/补卡/连续天数、AI 返回解析、演示反馈、AI Key 加密往返/篡改/错误密钥等纯逻辑，不等同于端到端测试或云端联调。
-- 真正验证 Supabase 建表、Auth 登录、RLS、Storage 签名链接、教材与题库导入以及 DeepSeek 真实反馈，必须在 `.env.local` 填好凭据后按“本地启动”导入数据，并完成 [docs/ACCEPTANCE.md](docs/ACCEPTANCE.md) 中的清单（尤其是“待填环境后云端联调”一节）。
+- 以上是**验证命令**，不是“已通过”的结论；结果以你本地实际输出为准。`npm test` 是单元测试，覆盖日期/补卡/连续天数、AI 返回解析、演示反馈、AI 服务商预设/校验/来源优先级、`response_format` 回退与超时、AI Key 加密往返/篡改/错误密钥等纯逻辑，不等同于端到端测试或云端联调。
+- 真正验证 Supabase 建表、Auth 登录、RLS、Storage 签名链接、教材与题库导入以及 AI 真实反馈，必须在 `.env.local` 填好凭据后按“本地启动”导入数据，并完成 [docs/ACCEPTANCE.md](docs/ACCEPTANCE.md) 中的清单（尤其是“待填环境后云端联调”一节）。
 - 复核参考题目的内容时，请看 [docs/CONTENT-REVIEW.md](docs/CONTENT-REVIEW.md)；它记录了初始题库尚未经过导师/执业医师审阅。
 
 ## 部署（待确认后执行）
@@ -233,13 +238,13 @@ npm run build
    - `NEXT_PUBLIC_SUPABASE_URL`
    - `NEXT_PUBLIC_SUPABASE_ANON_KEY`
    - `SUPABASE_SERVICE_ROLE_KEY`
-   - `DEEPSEEK_API_KEY`
-   - `DEEPSEEK_BASE_URL`
-   - `DEEPSEEK_MODEL`
+   - `AI_API_KEY`
+   - `AI_BASE_URL`
+   - `AI_MODEL`
    - `AI_MOCK_RESPONSES=false`
    - `SUPABASE_TEXTBOOK_BUCKET`（可选；默认 `textbook-pdf`，若自定义必须和已导入的 bucket 一致）
 
-   `DEEPSEEK_API_KEY` 在服务端环境变量中配置后优先于站内 Key，正式部署推荐设置；`SUPABASE_SERVICE_ROLE_KEY` 同时也是站内 Key cookie 加密密钥的派生材料，变更它会让已保存的站内 Key 失效。未配置 `DEEPSEEK_API_KEY` 时，已登录用户仍可在“设置”页自行填写并在各自浏览器加密保存；Vercel 需使用 HTTPS 访问，cookie 会自动带 `Secure`。
+   `AI_API_KEY` / `AI_BASE_URL` / `AI_MODEL` 在服务端环境变量中配置后优先于站内配置，正式部署推荐设置；旧部署仍可使用兼容别名 `DEEPSEEK_API_KEY` / `DEEPSEEK_BASE_URL` / `DEEPSEEK_MODEL`，建议逐步改名。`SUPABASE_SERVICE_ROLE_KEY` 同时也是站内 cookie 加密密钥的派生材料，变更它会让已保存的站内 Key 与配置失效。未配置 `AI_API_KEY`（及兼容的 `DEEPSEEK_API_KEY`）时，已登录用户仍可在“设置”页选择任意 OpenAI 兼容服务商并在各自浏览器加密保存；Vercel 需使用 HTTPS 访问，cookie 会自动带 `Secure`。
 
 3. **不要把 `SUPABASE_DB_URL` 放进 Vercel**（除非你明确要在 CI 中执行数据库迁移；默认不需要）。数据库迁移是本地或一次性的控制台操作：在本地执行 `npm run db:apply`，或在 Supabase SQL Editor **按文件名顺序**执行 `supabase/migrations/` 下全部迁移（当前 0001 初始化 + 0002 闪卡函数修复），不可只执行 0001。
 4. `NEXT_PUBLIC_*` 的值会进入前端构建产物；若之后修改，需要重新部署让其生效。不要为了“让它能用”而把服务端密钥改成 `NEXT_PUBLIC_` 变量或写到客户端代码里。
@@ -257,7 +262,7 @@ npm run build
 - 能打开你的 Vercel 站点并跳转 `/login`；用 Supabase 中创建的个人账号登录后进入首页；隐身窗口直接访问 `/dashboard` 仍会跳转登录页。
 - 抽查首页四个任务、教材目录与知识卡、搜索、章节笔记、闪卡三按钮、文献日历/补卡、口语真实反馈与历史、面试刷题/错题本、模拟设置与三轮追问、复盘与历史记录。
 - 章 PDF 能通过“PDF 参考”打开；未登录调用 `/api/textbook/pdf?chapter=ch-01` 返回 401；Storage bucket 保持私有，签名链接仍在 1 小时左右过期。
-- 口语与面试追问返回的是真实 AI 内容（`AI_MOCK_RESPONSES=false`）；如提示 DeepSeek 未配置，检查 Vercel 的 `DEEPSEEK_API_KEY` 环境变量后重新部署，或确认登录用户已在“设置”页保存 Key。
+- 口语与面试追问返回的是真实 AI 内容（`AI_MOCK_RESPONSES=false`）；如提示 AI 服务未配置，检查 Vercel 的 `AI_API_KEY`（或兼容的 `DEEPSEEK_API_KEY`）环境变量后重新部署，或确认登录用户已在“设置”页保存了 Key 与 Base URL/模型。
 - 再次确认 `教材/` 与 `.env.local` 没有出现在 GitHub 仓库或 Vercel 构建产物中；公开注册保持关闭。
 - 完成部署侧的 [docs/ACCEPTANCE.md](docs/ACCEPTANCE.md) 待云端联调项。若尚未完成，请把状态视为“尚未部署”，不要对外宣称已上线。
 
@@ -270,6 +275,6 @@ npm run build
 - 文献模块仅记录日期、题目、文献 ID（及补卡备注）；不保存原文/译文，不做 AI 翻译、翻译评分或 PDF 自动解析。
 - 不提供站内 PDF 上传、解析或全文检索；插图不进入知识卡正文，表格与公式按整理结果展示，需回看章 PDF 的原书页面辅助学习。
 - 面试题支持 JSON 批量导入并在导入前预览；口语题库目前没有站内批量导入界面，更新口语题请修改 `content/speaking-questions.json` 后执行 `npm run db:seed`。`db:seed` 只做 upsert：从 JSON 中删题不会自动删除数据库中旧的同 id 记录。
-- 自动测试目前是单元测试，不含浏览器端到端测试；真实 Supabase、DeepSeek 与部署环境需要按上文步骤完成联调。
-- 站内保存的 DeepSeek Key 只属于当前浏览器的 30 天 cookie：清除浏览器数据、更换浏览器或服务端 `SUPABASE_SERVICE_ROLE_KEY` 变更后需重新填写；如配置了服务端 `DEEPSEEK_API_KEY`，环境变量始终优先。
+- 自动测试目前是单元测试，不含浏览器端到端测试；真实 Supabase、AI 服务商与部署环境需要按上文步骤完成联调。
+- 站内保存的 AI Key 与 Base URL/模型配置只属于当前浏览器的 30 天 cookie：清除浏览器数据、更换浏览器或服务端 `SUPABASE_SERVICE_ROLE_KEY` 变更后需重新填写；如配置了服务端 `AI_API_KEY`（兼容 `DEEPSEEK_API_KEY`），环境变量始终优先。
 - 教材与拆分 PDF 仅供个人学习使用，受版权保护；不要公开传播、再分发，或上传到公开仓库、公开网盘与公开的 Storage bucket。
