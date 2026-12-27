@@ -366,3 +366,10 @@
 - 本轮功能与文档已部署：commit `83b1cf0`（`feat: 新增思维导图、打卡排行、口语计时、模拟控制与模型检测`），workflow run [52094051259](https://github.com/LuLu3103/fushi/actions/runs/52094051259)，`build` 与 `deploy` 两个 job 均 success。
 - 线上地址：https://lulu3103.github.io/fushi/ 。部署后核对 `/fushi/`、`/fushi/login/`、`/fushi/textbook/`、`/fushi/settings/` 返回 200；`/fushi/textbook/`、`/fushi/literature/`、`/fushi/speaking/`、`/fushi/settings/`、`/fushi/interview/mock/session/` 的 `_next` JS 资源分别包含新功能标签（思维导图、打卡同伴、结束并记录、检测可用模型、终止模拟）。
 - 本地根路径静态预览的 A–G 验收仍是本轮真实 Supabase 数据流程的依据；线上仅做了公开页面、静态资源与新功能脚本标签检查，未在线上逐项登录复测。真实外部 AI 仍未验证。
+
+## 2026-12-27 登录页安卓 App 下载按钮验收
+
+- 登录页新增组件 `src/components/AndroidDownloadLink.tsx`（登录表单卡片下方）：“下载安卓 App / 安卓 7.0 及以上 · 安装后自动检查更新”，指向 `https://lulu3103.github.io/fushi-android/latest.apk`；地址常量集中在 `src/lib/android-app.ts`，不受站点 `/fushi` basePath 影响。独立更新仓库新增 `latest.apk` 稳定入口，由 `安卓app/publish-update.ps1` 每次发版覆盖。
+- `npx tsc --noEmit` 通过；`npm test` **18 个测试文件 / 265 项通过**（新增 `tests/android-app-download.test.ts` 2 项）；`npm run build` 成功（21/21 静态页面）。
+- 系统 Chrome headless 对本地静态构建验收：1440×900 桌面与 390×844 手机视口中按钮均可见，链接地址正确，无横向溢出（`scrollWidth - innerWidth = 0`），登录表单仍正常显示；页面无 JS 异常。桌面点击按钮实际触发浏览器下载事件，`latest.apk` 线上返回 HTTP 200、大小 1,973,987 字节、类型 `application/vnd.android.package-archive`。
+- 说明：登录页由客户端渲染（静态 HTML 为 Suspense 回退），检查按钮需等待 hydration；本地根路径验收时下载目标跨源，浏览器建议文件名为 `latest.apk`；线上同源页面会采用 `download` 属性建议的 `fushi-android.apk`。未做 Firefox/Safari/真机测试。

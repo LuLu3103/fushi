@@ -5,6 +5,7 @@ import { useRouter, useSearchParams } from "next/navigation";
 import { BrandMark } from "@/components/BrandMark";
 import { createClient } from "@/lib/supabase/client";
 import { readyPublicSupabaseEnv } from "@/lib/supabase/env";
+import AndroidDownloadLink from "@/components/AndroidDownloadLink";
 import LoginForm, { sanitizeNextPath } from "./LoginForm";
 
 /**
@@ -99,6 +100,7 @@ export default function LoginView() {
 
       <section className="login-side">
         <LoginForm configured={configured} nextPath={nextPath} setupRequested={setupRequested} />
+        <AndroidDownloadLink />
         <p className="login-legal">仅用于个人学习 · 教材与学习记录不公开传播</p>
       </section>
     </main>
