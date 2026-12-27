@@ -373,3 +373,4 @@
 - `npx tsc --noEmit` 通过；`npm test` **18 个测试文件 / 265 项通过**（新增 `tests/android-app-download.test.ts` 2 项）；`npm run build` 成功（21/21 静态页面）。
 - 系统 Chrome headless 对本地静态构建验收：1440×900 桌面与 390×844 手机视口中按钮均可见，链接地址正确，无横向溢出（`scrollWidth - innerWidth = 0`），登录表单仍正常显示；页面无 JS 异常。桌面点击按钮实际触发浏览器下载事件，`latest.apk` 线上返回 HTTP 200、大小 1,973,987 字节、类型 `application/vnd.android.package-archive`。
 - 说明：登录页由客户端渲染（静态 HTML 为 Suspense 回退），检查按钮需等待 hydration；本地根路径验收时下载目标跨源，浏览器建议文件名为 `latest.apk`；线上同源页面会采用 `download` 属性建议的 `fushi-android.apk`。未做 Firefox/Safari/真机测试。
+- 已部署上线：commit `53d2b90`，workflow run [52103391149](https://github.com/LuLu3103/fushi/actions/runs/52103391149) 成功；线上 `https://lulu3103.github.io/fushi/login/` 的“下载安卓 App”按钮在 1440×900 与 390×844 视口均可见、无横向溢出、无页面 JS 异常；桌面点击触发下载事件（文件名 `fushi-android.apk`，失败标记为 null，下载地址 `https://lulu3103.github.io/fushi-android/latest.apk`，该地址与 `manifest.json` 均返回 200）。
