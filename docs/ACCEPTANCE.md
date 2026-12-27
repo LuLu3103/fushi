@@ -1,29 +1,33 @@
 # 人工验收清单
 
+> **⚠️ 服务端版历史清单。** 本清单最初写于 2026-12-26 服务端版时期（API 路由、服务端会话、服务端配置 AI、服务端备份等），其中不少步骤在纯静态版已经不再适用。**静态版当前应以 [README](../README.md) 的“当前状态”与当前章节，以及 [docs/QA-RESULT.md](QA-RESULT.md) 的最新静态验收记录为准。** 本文顶部与部分明显过时的条目已加注或改写，但未逐条重写；遇到旧 `/api/...` 路径、服务端 cookie、`AI_MOCK_RESPONSES`、服务器时间、旧托管平台等表述时，请按静态版现状理解或直接跳过。
+>
+> 2026-12-27 静态版结果摘要（详见 QA-RESULT）：基础流程 76/76；浏览器直连本地 CORS mock 的 AI 与模拟面试 166/166；`npm test` 14 个测试文件 / 202 项通过；类型检查与静态构建通过。真实外部 AI 与 GitHub Pages 实际部署尚未验证。
+
 用途：在真实的本地/云端环境里，按功能逐项操作并记录结果。**本清单不预填“通过”**；未实际验证的条目不勾选。此文档写于代码实现之后，但自动化命令和云端联调结果请以你实际运行输出为准。
 
-建议记录：验收日期、验收人、环境（本机 / 部署环境）、提交版本、使用的 Supabase 项目与是否使用真实 DeepSeek。
+建议记录：验收日期、验收人、环境（本机静态预览 / GitHub Pages 部署环境）、提交版本、使用的 Supabase 项目，以及 AI 走查使用的是本地 OpenAI 兼容 mock 还是真实外部服务商（如有）。
 
-前置条件（来自 [README](../README.md) 的“本地启动”）：`.env.local` 只在本机填好且不入库；数据库迁移已应用；`npm run db:seed` 与 `npm run db:import-textbook` 已在有 `教材/` 原始文件的机器上执行；Supabase Authentication 已创建邮箱密码个人用户并关闭公开注册；`npm run dev` 正在运行。若 `AI_MOCK_RESPONSES=true`，口语与追问是演示内容；要验收真实 AI，须先在 `.env.local` 中设为 `false` 并重启开发服务器。
+前置条件（静态版，详见 [README](../README.md) 的“本地启动”）：`.env.local` 只在本机填好公开的 `NEXT_PUBLIC_SUPABASE_URL`、`NEXT_PUBLIC_SUPABASE_ANON_KEY`（及可选 `NEXT_PUBLIC_SUPABASE_TEXTBOOK_BUCKET`）且不入库；数据库已按文件名顺序应用 `0001`–`0006`（用户当前项目已应用）；`npm run db:seed` 与 `npm run db:import-textbook` 已在有 `教材/` 原始文件的机器上执行；Supabase Authentication 已创建邮箱密码个人用户并关闭公开注册；已执行 `npm run build` 并用 `npm start` 预览 `out/`（<http://localhost:3000>；开发调试也可 `npm run dev`）。AI 配置在登录后的 `/settings` 保存到当前浏览器 `localStorage`，静态站点不读取 `AI_MOCK_RESPONSES` 等服务端环境变量，也没有内置演示反馈模式。
 
 ## 1. 自动化验证与数据导入
 
 - [ ] 执行 `npm run typecheck` 成功（退出码 0，无 TypeScript 错误）。
 - [ ] 执行 `npm test` 成功（Vitest 全部通过；仅代表单元测试结果）。
-- [ ] 执行 `npm run build` 成功（生产构建完成）。
-- [ ] `npm run db:apply` 成功，末尾显示检测到 15/15 张应用表；或在 Supabase SQL Editor 成功执行 `supabase/migrations/202612260001_init.sql`。
+- [ ] 执行 `npm run build` 成功（纯静态导出完成，生成 `out/`，含 `index.html`、`login/index.html`、`.nojekyll`，无 `out/api`）。
+- [ ] 数据库已按文件名顺序执行/应用 `supabase/migrations/` 全部 6 个迁移（`0001`–`0006`）；或本机 `npm run db:apply` 成功。可在 Supabase 确认 `0005` 的 storage policy 与 `0006` 的 `restore_literature_records` RPC 存在；不要只执行 `0001`。
 - [ ] `npm run db:seed` 成功：末尾校验口语题库 24 道、内置面试题库 40 道（若你已改过题库，数量以最新 JSON 为准并在此记录实际值）。
 - [ ] `npm run db:import-textbook` 成功：自动完成 `content:build`，导入 2 部、21 章、89 节（含 1 个虚拟节）、1560 张知识卡，并上传 21 个章节 PDF；数据库条数与 `教材/derived/textbook.report.json`、`docs/textbook-audit.md` 的当前记载一致（如你重新整理过教材，以新报告为准）。
-- [ ] 打开 <http://localhost:3000> 可进入应用（未登录时进入登录页），`npm run dev` 终端无启动报错。
+- [ ] 打开 <http://localhost:3000> 可进入应用（`npm run build` 后 `npm start`；未登录时由浏览器端 `AuthGate` 进入登录页），终端无启动报错。
 - [ ] 本机已存在 `教材/derived/pdf/` 下的 21 个章节 PDF（由导入脚本生成），Supabase Storage 中可见同名对象。
 
 ## 2. 登录与会话
 
-- [ ] 退出登录后访问 `/dashboard` → 被重定向到 `/login`；登录后回到 `/dashboard` 或登录前请求的站内路径。
+- [ ] 退出登录后访问 `/dashboard`：静态 HTML 可能先返回 200，但页面不显示受保护内容，浏览器端 `AuthGate` 会将其带到 `/login?next=…`；登录后回到 `/dashboard` 或登录前请求的站内路径。
 - [ ] 登录页只有邮箱、密码和登录操作，没有“注册 / Sign up”入口；页面提示账号需在 Supabase 控制台创建。
 - [ ] 输入错误密码时显示错误提示且不能进入；输入在 Supabase 创建的正确邮箱密码后成功登录。
-- [ ] 已登录时访问 `/login` 会被重定向到 `/dashboard`。
-- [ ] 侧边导航包含今日首页、教材精读、闪卡复习、文献打卡、口语练习、表达积累、刷题训练、错题本、模拟面试，点击均进入对应页面且当前项高亮。
+- [ ] 已登录时访问 `/login` 会由客户端重定向到 `/dashboard`（或 `next` 指向的站内路径）。
+- [ ] 侧边导航包含今日首页、教材精读、章节笔记、闪卡复习、文献打卡、口语练习、表达积累、刷题训练、错题本、模拟面试、设置（11 项），点击均进入对应页面且当前项高亮。
 - [ ] 点击“退出登录”后回到登录状态；再次访问 `/dashboard` 仍需登录。
 
 ## 3. 首页
@@ -80,11 +84,10 @@
 
 ### 4.5 章 PDF 参考
 
-- [ ] 登录状态下点击某章的“PDF 参考”：新窗口/标签能打开该章拆分 PDF，内容页与章节页码范围相符。
-- [ ] 在未登录的隐身窗口访问 `http://localhost:3000/api/textbook/pdf?chapter=ch-01`：返回 401 JSON（提示需登录），不生成链接。
-- [ ] 登录状态下直接访问同一 API 会返回 `{ url, chapter }`；链接为限时签名链接，约 1 小时后失效。
-- [ ] Supabase Storage 中 `textbook-pdf`（或 `SUPABASE_TEXTBOOK_BUCKET` 指定的 bucket）为私有（Public 关闭）；直接去掉签名参数访问对象不成功。
-- [ ] 若尚未导入章节 PDF，点击按钮会给出可读错误提示，而不是页面崩溃。
+- [ ] 登录状态下点击某章的“PDF 参考”：新窗口/标签能打开该章拆分 PDF，内容页与章节页码范围相符（浏览器调用 Supabase Storage `createSignedUrl`，约 1 小时有效）。
+- [ ] 未登录（隐身窗口）访问教材等受保护页面不显示受保护内容，并由 `AuthGate` 跳到 `/login`；旧的 PDF 签名 API 已删除，没有可匿名调用的 `/api/textbook/pdf`。
+- [ ] 浏览器 Network 中可见对 Supabase Storage 的签名请求，链接约 1 小时后失效；直接去掉签名参数访问对象不成功。（可选：用 Supabase 控制台或数据库确认 policy 生效。）
+- [ ] Supabase Storage 中 `textbook-pdf`（或 `NEXT_PUBLIC_SUPABASE_TEXTBOOK_BUCKET` 指定的 bucket）为私有（Public 关闭）；若尚未导入章节 PDF 或未应用 `0005`，点击按钮会给出可读错误提示，而不是页面崩溃。
 
 ## 5. 文献打卡
 
@@ -110,10 +113,11 @@
 - [ ] `/speaking` 显示 4 个分类：自我介绍、科研经历、为什么学肿瘤、读研规划；每类 6 题，共 24 道内置题。
 - [ ] 切换分类会刷新题目列表；每题显示英文题目、中文题意与提示词；可选择题目进入作答。
 - [ ] 提交少于 20 个字符的回答会被拦截并提示；填写不少于 20 个字符的英文回答后可提交。
-- [ ] 在 `AI_MOCK_RESPONSES=false` 且 DeepSeek 可用时，提交后出现真实反馈：内容完整性与连贯性各有 1–5 分与文字评语、1 个“亮点”、2 条改进建议；页面不把演示反馈冒充真实反馈。
+- [ ] 已在 `/settings` 保存**真实** OpenAI 兼容服务商的 Base URL、模型与 Key（仅当前浏览器 `localStorage`，键 `fushi_ai_config_v1`），且服务商允许站点 Origin 的 CORS；提交后出现真实反馈：内容完整性与连贯性各有 1–5 分与文字评语、1 个“亮点”、2 条改进建议；页面不把演示反馈冒充真实反馈。真实外部 AI 尚未验证，只有本地 CORS mock 通过。
+- [ ] 保存 AI 配置后刷新仍保持；页面不回显 Key；Network 中没有本站 `/api/` 请求，口语请求直连所填服务商（`POST …/chat/completions`）；`localStorage` 中可见该配置（这是静态版的已知边界：Key 明文存当前浏览器，仅限个人设备）。
 - [ ] 提交后同屏展示该题的固定参考范文，并提示已保存练习记录；刷新页面后重新选择该记录，我的回答、反馈、时间和当时的参考范文仍可见。
 - [ ] 同一题再次提交得到新的练习记录；旧记录仍可回看；记录中保留当时的题目与范文快照。
-- [ ] 若 DeepSeek 未配置或调用失败：页面显示错误提示、不出现编造的成功记录；这次回答不会作为“已保存练习”进入历史。
+- [ ] 若 AI 未配置、调用失败或服务商拒绝 CORS：页面显示错误提示、不出现编造的成功记录；这次回答不会作为“已保存练习”进入历史。
 
 ### 6.2 表达积累（好句/表达）
 
@@ -164,7 +168,7 @@
 ### 8.1 设置与抽题
 
 - [ ] `/interview/mock` 显示模拟设置与历史模拟记录；题数可在 3–10 之间选择，默认选中 5；可选择温和追问或压力追问。
-- [ ] 分别用默认设置与另一种题数/模式创建一场：成功进入 `/interview/mock/<id>`；本场题目数量等于所选数量，模式与所选一致。
+- [ ] 分别用默认设置与另一种题数/模式创建一场：成功进入 `/interview/mock/session/?id=<id>`；本场题目数量等于所选数量，模式与所选一致。
 - [ ] 题库不足 3 题时，开始按钮被禁用或提示至少需要 3 题（若构造了该情形）。
 - [ ] 抽查两场或以上：抽题顺序不是固定按题库顺序，同一场内不重复抽到同一题；新题从当前可用题库（含本人导入题）中抽取。
 
@@ -173,7 +177,7 @@
 - [ ] 第一题进入主答思考阶段，显示建议时长与已用时间；点击“开始作答”才切到作答阶段，思考与作答分别累计。
 - [ ] 主答思考超过 60 秒或作答超过 180 秒：显示“已超时/超时提醒”，但仍可继续并提交；不会自动结束。
 - [ ] 追问阶段：思考建议 30 秒、作答建议 90 秒，同样只提醒不强制；页面上能看到对应提示。
-- [ ] 在当前阶段刷新页面或点“暂时离开 · 计时继续”后，从历史记录点“继续作答”回到原场：已保存的回答/轮次仍在，计时按服务器保存的阶段时间继续，不从头开始。
+- [ ] 在当前阶段刷新页面或点“暂时离开 · 计时继续”后，从历史记录点“继续作答”回到原场：已保存的回答/轮次仍在，计时按已保存的阶段时间继续，不从头开始（静态版使用浏览器本地时间 `Date.now()`，不是服务器时间）。
 - [ ] 提交主答后：保存主答文字，显示主答反馈，并出现第 1 轮追问；随后进入追问思考阶段。
 - [ ] 第 1、2 轮追问回答后：每轮都能看到追问、我的回答与该轮反馈，并出现下一轮追问。
 - [ ] 第 3 轮追问回答后：不再出现第 4 轮追问；显示本题收束反馈与改进点，可进入下一题或完成本场。
@@ -193,29 +197,29 @@
 ## 9. 安全、隐私与隔离
 
 - [ ] `.gitignore` 包含 `.env.local`、`.env.*.local` 和 `教材/`；`git status` / `git status --ignored` 或 GitHub Desktop 的 Changes 中不出现 `.env.local` 与 `教材/`。
-- [ ] `.env.example` 只有占位值；仓库和本文档中没有真实密钥、DeepSeek key、数据库密码、Supabase service role key 或真实账号密码。
-- [ ] 原始 PDF、MinerU JSON、Markdown、`教材/derived/`（含派生正文、报告与拆分 PDF）均未进入 Git 仓库；也不在 Vercel 的仓库文件列表中。
-- [ ] Supabase Storage 中教材 bucket（默认 `textbook-pdf`）为私有；未签名的公开对象地址不能下载；签名链接仅由登录后的 `/api/textbook/pdf` 返回并在一段时间后失效。
-- [ ] 未登录的隐身窗口访问 `/dashboard`、`/textbook`、`/literature`、`/speaking`、`/interview`、`/interview/mock` 等受保护页面时都会跳转 `/login`；访问 `/api/textbook/pdf?chapter=ch-01` 返回 401。
+- [ ] `.env.example` 只有占位值；仓库和本文档中没有真实密钥、AI Key、数据库密码、Supabase service role key 或真实账号密码。
+- [ ] 原始 PDF、MinerU JSON、Markdown、`教材/derived/`（含派生正文、报告与拆分 PDF）均未进入 Git 仓库，也不会被静态构建带入 `out/`。
+- [ ] Supabase Storage 中教材 bucket（默认 `textbook-pdf`）为私有；未签名的公开对象地址不能下载；签名链接由已登录浏览器调用 `createSignedUrl` 生成（约 1 小时有效），依赖 `0005` 的 storage policy。
+- [ ] 未登录（隐身窗口）访问 `/dashboard`、`/textbook`、`/literature`、`/speaking`、`/interview`、`/interview/mock` 等受保护页面时，静态 HTML 可能先返回 200，但 `AuthGate` 在浏览器中将其带到登录页且不显示受保护内容；旧的 PDF 签名 API 已删除，不存在可匿名调用的 `/api/textbook/pdf`。
 - [ ] Supabase Authentication 的 `Allow new users to sign up` 处于关闭状态；登录页没有注册入口；只使用你在控制台创建的个人邮箱密码账号。
-- [ ] 用第二个测试账号（临时创建、测后移除）验证 RLS：A 的章节笔记、闪卡、复习记录、文献、口语记录、收藏表达、错题标记、导入的面试题与模拟记录在 B 的界面中均不可见；B 也不能读取 A 的数据。
+- [ ] 用第二个测试账号（临时创建、测后移除）验证 RLS：A 的章节笔记、闪卡、复习记录、教材高亮、文献、口语记录、收藏表达、错题标记、导入的面试题与模拟记录在 B 的界面中均不可见；B 也不能读取 A 的数据。
 - [ ] 未登录（仅用 anon key）不能读到受保护表的数据；登录后教材与内置题库可读。
-- [ ] `NEXT_PUBLIC_*` 只用于 `NEXT_PUBLIC_SUPABASE_URL` 与 `NEXT_PUBLIC_SUPABASE_ANON_KEY`；`SUPABASE_SERVICE_ROLE_KEY`、`SUPABASE_DB_URL`、`DEEPSEEK_API_KEY` 等没有 `NEXT_PUBLIC_` 前缀，也没有出现在浏览器源码/网络请求中。
-- [ ] 正常使用时 `AI_MOCK_RESPONSES=false`；若临时设为 `true`，页面会标明“演示反馈”，且不会调用真实模型；验收真实反馈和部署前改回 `false`。
-- [ ] DeepSeek 调用只发生在服务端（`/api/ai/speaking`、`/api/mock/question`），浏览器请求中看不到 API key。
+- [ ] 静态构建只使用公开变量：`NEXT_PUBLIC_SUPABASE_URL`、`NEXT_PUBLIC_SUPABASE_ANON_KEY`，以及可选的 `NEXT_PUBLIC_BASE_PATH`、`NEXT_PUBLIC_SUPABASE_TEXTBOOK_BUCKET`；`SUPABASE_SERVICE_ROLE_KEY`、`SUPABASE_DB_URL` 与任何 AI Key 都不带 `NEXT_PUBLIC_` 前缀，也不出现在静态构建产物或浏览器请求中。
+- [ ] AI 配置只保存在当前浏览器 `localStorage`（键 `fushi_ai_config_v1`，包含 API Key）；页面不回显 Key，配置不出现在备份、数据库或 Git；清除浏览器数据/换浏览器后需重新填写。请只在个人设备使用，并只填写可信的 Base URL。
+- [ ] 口语与模拟面试的 AI 请求由浏览器直接发往用户填写的服务商 `/chat/completions`（Network 中无本站 `/api/` 请求）；服务商必须允许站点 Origin 的 CORS 与 `Authorization`/`Content-Type` 头。真实外部 AI 尚未验证，只有本地 OpenAI 兼容 CORS mock 通过。
+- [ ] 旧的备份与 AI 服务端 API 路由已删除；备份导出/恢复由浏览器使用用户 JWT + RLS 完成，文献走 `0006` 的 `restore_literature_records` RPC，不配置、不使用 service role key。
 
-## 10. 待填环境后云端联调（当前尚未执行）
+## 10. 真实外部 AI 与 GitHub Pages 发布（尚未完成，待用户确认）
 
-以下项目只有在用户提供真实凭据、完成数据库初始化并（若确认）部署后才可勾选。**在完成这些步骤前，本项目状态应保持“尚未完成云端联调”**，不要用单元测试或 mock 模式的通过来代替。
+以下项目只有在用户提供真实 AI 凭据、并（若确认）完成推送与部署后才可勾选。**完成前不要把项目描述为“真实 AI 已通过”或“已上线”。** 云端 Supabase 的迁移、RLS、Storage、备份等已在 2026-12-27 的静态验收中实测（见 [QA-RESULT.md](QA-RESULT.md)），这里只列尚未完成或需要用户确认的部分。
 
-- [ ] 用户已在本机 `.env.local`（不入库）填好 Supabase 与 DeepSeek 凭据，且 `AI_MOCK_RESPONSES=false`。
-- [ ] 已在真实 Supabase 项目上完成迁移（`db:apply` 或 SQL Editor），并导入题库与教材；用个人账号成功登录。
-- [ ] 真实 DeepSeek 口语反馈可用：返回内容符合“两维度 + 1 亮点 + 2 建议”，并被保存到练习记录。
-- [ ] 真实 DeepSeek 模拟追问可用：每轮生成反馈与追问，3 轮后收束；复盘与历史正常。
-- [ ] 真实 Supabase Storage 下章 PDF 签名链接可打开，bucket 仍为私有；未登录 API 返回 401。
-- [ ] 部署（若用户确认）：GitHub 仓库不含密钥与教材；Vercel 采用 `npm run build`，环境变量包含 README 所列项，`AI_MOCK_RESPONSES=false`，未配置 `SUPABASE_DB_URL`（除非明确需要）。
-- [ ] 部署后：Supabase Authentication 的 Site URL/Redirect URLs 指向实际生产域名；生产域名下登录、首页、教材/PDF、搜索、笔记、闪卡、文献、口语、面试、模拟与安全项复验通过。
-- [ ] 若尚未完成上述任何一项，请在验收结论中写“云端联调待完成”，不要宣称已上线或已通过云端验证。
+- [ ] 已在浏览器设置页保存一个**真实** OpenAI 兼容服务商配置；真实口语与模拟追问可用，返回内容符合预期且写入记录（此前只验证了本地 CORS mock，未使用真实外部 Key）。
+- [ ] 已确认所选服务商允许来自站点 Origin 的 CORS；OpenAI、智谱此前未确认可放行。
+- [ ] 若用户确认发布：本地静态版已推送至 GitHub `main`；仓库 Settings → Pages 的 Source 已设为 GitHub Actions；Repository Variables 已配置 `NEXT_PUBLIC_SUPABASE_URL` 与 `NEXT_PUBLIC_SUPABASE_ANON_KEY`。
+- [ ] `Deploy to GitHub Pages` workflow 的 build 与 deploy 均成功；`https://lulu3103.github.io/fushi/` 可访问，CSS/JS 资源带 `/fushi/_next/` 前缀且 200。
+- [ ] 上线后已按 README“部署到 GitHub Pages”和 [STATIC-DEPLOY.md](STATIC-DEPLOY.md) 的上线后清单复验登录、首页、教材/搜索/高亮/笔记/闪卡、PDF、文献、口语、面试、模拟与备份。
+- [ ] Supabase Authentication 的 Site URL / Redirect URLs 已指向实际生产地址（或确认当前配置不影响使用）；公开注册仍关闭。
+- [ ] 若上述任何一项未完成，请在验收结论中写“静态版待发布 / 真实 AI 待验证”，不要宣称已上线或已通过云端生产验收。
 
 ## 验收结论（填写）
 

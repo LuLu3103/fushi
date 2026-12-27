@@ -2,7 +2,13 @@
 
 > 把《临床肿瘤学》教材精读、英文文献打卡、复试英语口语与模拟面试，收进一个每天能闭环的个人备考工作台。
 
-**当前状态：源码已推送至 GitHub 公共仓库 <https://github.com/LuLu3103/fushi>（`main` 分支）；服务器尚未部署，阿里云 ECS / 轻量应用服务器准备中。** 本地开发、构建与云端 Supabase 联调已按 [docs/QA-RESULT.md](docs/QA-RESULT.md) 的记录完成，但**真实外部 AI 服务尚未验证**（AI 走查使用 mock 或本地 OpenAI 兼容 mock）。本文档不提供、也不虚构任何线上 URL 或账号；部署到新环境时仍需按“本地启动”完成数据库、题库和教材导入。AI 服务配置可写在服务端环境变量，也可以在登录后的“设置”页选择 DeepSeek、OpenAI、通义千问、智谱、Kimi、硅基流动或自定义的 OpenAI 兼容服务商。
+**当前状态（截至 2026-12-27 本文档更新时）**
+
+- 项目已改为**纯静态导出**（GitHub Pages 版）：`next.config.ts` 使用 `output: "export"`，`npm run build` 生成 `out/`，`npm start` 运行零依赖的本地静态预览脚本 `scripts/serve-static.mjs`。仓库里已经没有 API 路由、中间件或服务端会话认证；数据访问由浏览器中的 Supabase 用户 JWT + RLS 完成。
+- **静态版代码与文档目前只存在于本地 `main`，尚未 push，也尚未部署到 GitHub Pages。** GitHub 上现有的 `main` 仍是旧服务端版。等待用户确认后，才会推送到 <https://github.com/LuLu3103/fushi> 的 `main`，并由 `.github/workflows/deploy.yml` 发布。目标地址（预期地址，**尚未上线**）是 <https://lulu3103.github.io/fushi/>。
+- 用户已在 Supabase 项目执行 `0001`–`0006` 全部迁移。静态版验收结果见 [docs/QA-RESULT.md](docs/QA-RESULT.md)：基础流程 76/76 检查通过；浏览器直连本地 CORS mock 的 AI / 模拟面试 166/166 检查通过；`npm test` 14 个测试文件 / 202 项通过；类型检查与静态构建通过。
+- **真实外部 AI 服务商尚未验证**：只验证了本地 OpenAI 兼容 CORS mock；真实 Key、真实模型质量以及各服务商的浏览器 CORS 行为仍需用户用自己的账号确认。GitHub Pages 的实际部署也尚未验证。
+- 2026-12-26 的服务端版验收记录只属于历史架构，不代表当前静态版，也不要与当前的 202 项单元测试混淆。人工验收请以本文档当前章节和 [docs/QA-RESULT.md](docs/QA-RESULT.md) 为准；[docs/ACCEPTANCE.md](docs/ACCEPTANCE.md) 主体是历史清单，已在顶部与若干过时条目加注。
 
 ## 功能总览
 
@@ -10,29 +16,20 @@
 
 **登录与首页**
 
-- 邮箱密码登录（Supabase Auth）；未登录访问受保护页面会跳转 `/login`，登录后回到原页面或 `/dashboard`。登录页没有公开注册入口。
+- 邮箱密码登录（Supabase Auth，浏览器端）；登录页没有公开注册入口，个人账号在 Supabase 控制台创建。
+- 静态页面的 HTML 与 JS 是预渲染的公开资源，不含任何用户数据。受保护页面的外壳由浏览器端 `AuthGate` 做 UI 守卫：用 Supabase `getUser()` 校验会话，未登录时在客户端跳转到 `/login?next=…`（`basePath` 下由路由自动带前缀），登录后回到原站内路径或 `/dashboard`。**这不是安全边界**，真正的数据访问限制由 Supabase RLS 保证。
 - 首页：今日任务（教材闪卡待复习数、文献今日是否已打卡、口语今天是否练过、面试今天是否完成过模拟）、今日完成度、连续打卡天数、本周四模块学习热力图、四个模块入口。
 - 品牌：站名“复试备考系统”，使用蓝白书本图标（`src/app/icon.svg`、`src/app/favicon.ico`）。
-- 侧边导航：总览（今日首页）、教材学习（教材精读、章节笔记、闪卡复习）、每日积累（文献打卡、口语练习、表达积累）、面试准备（刷题训练、错题本、模拟面试）、系统（设置）。
+- 侧边导航（11 项）：总览（今日首页）；教材学习（教材精读、章节笔记、闪卡复习）；每日积累（文献打卡、口语练习、表达积累）；面试准备（刷题训练、错题本、模拟面试）；系统（设置）。
 
 **系统设置 `/settings`**
 
-- 可配置任意 OpenAI 兼容的 AI 服务商：预设含 DeepSeek、OpenAI、通义千问 / 阿里云百炼、智谱 BigModel、Kimi / 月之暗面、硅基流动与“自定义”。预设只填入 Base URL 与常用模型，实际可用模型以服务商为准；也可手动填写 Base URL、模型。
-- API Key 密码输入框可显示/隐藏；已保存过 Key 时留空表示只更新 Base URL 与模型，填写新 Key 才会覆盖；页面只展示当前配置来源，不读取或回显已有 Key。
+- **AI 服务配置**：预设 DeepSeek、OpenAI、通义千问 / 阿里云百炼、智谱 BigModel、Kimi / 月之暗面、硅基流动与“自定义”。预设只填入 Base URL 与常用模型，实际可用模型以服务商为准；也可以手动填写 Base URL 与模型。
+- API Key 是密码输入框，可显示/隐藏；已保存过 Key 时留空表示只更新 Base URL 与模型，填写新 Key 才会覆盖。页面不回显已有 Key。
+- **配置只保存在当前浏览器的 `localStorage`，键名 `fushi_ai_config_v1`**，内容包含 `apiKey`、`baseUrl`、`model`、`provider`。不请求本站服务端、不写入数据库或 Git；清除浏览器数据、使用无痕模式或换浏览器后需要重新填写。详见[“AI 配置、Key 与 CORS”](#ai-配置key-与-cors)。
 - 校验：Base URL 须为 http/https 地址（允许 localhost，最多 2048 个字符，不支持 query、锚点或内嵌账号密码），模型 1–120 个字符且不能含换行，API Key 8–300 个字符且不能含空格或换行；应用会在 Base URL 后追加 `/chat/completions`。
-- 站内配置经服务端 AES-256-GCM 加密，写入 HttpOnly、SameSite=Lax、Path=/ 的 `study_ai_key`（API Key）与 `study_ai_config`（Base URL 与模型，不含 Key）cookie，有效期 30 天；`Secure` 仅在 HTTPS 时设置，兼容本地 HTTP 开发。两类 cookie 的加密密钥与 AAD 按用途分离。
-- 生效优先级：`AI_MOCK_RESPONSES=true`（演示模式）→ 服务端 `AI_API_KEY`（兼容旧 `DEEPSEEK_API_KEY`）→ 当前浏览器保存的加密 cookie → 未配置。环境变量优先，正式部署推荐在服务器环境变量（如 `.env.local` 或 systemd `EnvironmentFile`）设置 `AI_API_KEY` / `AI_BASE_URL` / `AI_MODEL`。Key 来自 cookie 时，Base URL 与模型只使用同一浏览器保存的 cookie 配置（旧版只有 `study_ai_key` 时回退 DeepSeek 默认值），不会被 `.env.local` 的 `DEEPSEEK_BASE_URL` / `DEEPSEEK_MODEL` 覆盖。
-- 若服务商不接受 `response_format: {"type":"json_object"}`：首次请求返回 400/422 或错误明确提示不支持时，自动去掉该字段重试一次，仍使用原有 JSON 提取与校验；其他错误不重试，整体超时 50 秒。
-- 清除浏览器数据、更换浏览器或服务端 `SUPABASE_SERVICE_ROLE_KEY` 变更后，已保存的 cookie 会失效，需要重新填写。页面提供“打开口语练习测试”的快捷入口。
-
-**数据备份与恢复（设置页下方）**
-
-- 导出：在设置页“数据备份与恢复”卡片点击“导出全部学习数据”，调用 `GET /api/settings/backup`（需登录）并下载 `fushi-backup-YYYYMMDD-HHmm.json`（上海时间）；单个文件上限 20 MB。JSON 结构为 `{ app: "复试备考系统", version: 1, exportedAt, tables }`，`tables` 包含 11 张表：`chapter_notes`、`flashcards`、`flashcard_reviews`、`textbook_highlights`、`literature_records`、`speaking_attempts`、`expressions`、`interview_questions`（仅 `owner_id = 当前用户` 的自导入题）、`interview_progress`、`mock_sessions`、`mock_session_questions`。查询都带当前登录用户上下文（RLS），按归属列过滤并按稳定排序 `range` 分页直到取完。
-- 不包含：API Key、cookie、密码/登录凭据、共享教材（`textbook_parts`、`textbook_chapters`、`textbook_sections`、`textbook_cards`）、口语题库（`speaking_questions`）、内置面试题（`owner_id is null`）以及其他用户的数据。导入不会修改 AI 配置（`study_ai_key`、`study_ai_config` cookie）或登录状态。
-- 导入：点击“选择备份文件”（`<input type="file" accept="application/json,.json">`）先在浏览器本地解析并显示导出时间、各表行数与总量；勾选“我已了解……”并二次确认后，才 `POST /api/settings/backup`（请求体即备份 JSON）。服务端校验登录、20 MB 大小、JSON 结构、`app`、`version = 1`、`exportedAt`、数据表白名单（11 张且缺一不可）、各表行数（单表 100,000 / 总计 300,000 上限）、字段白名单与类型/枚举/范围/长度、表内唯一键及备份内部引用；未知表、未知字段、未知版本都会以中文错误拒绝。`user_id` / `owner_id` 一律忽略并改写为当前登录用户。
-- 恢复语义：覆盖当前账号的上述 11 张表（保留原 `id` 与关联关系，包括自导入题的外键关系），不触碰内置题库、共享内容、登录账号。服务端先抓取一份与导出相同的当前快照；删除按“子表→父表”、写入按“父表→子表”；写完后逐表核对行数。任何一步失败都会尝试用快照回滚并返回 `rolledBack` 状态；回滚也失败时会明确提示当前数据可能不完整。它是“完整校验 + 快照 + 补偿回滚”，**不是数据库事务**；恢复期间请不要在其它标签页写入数据。
-- 数据库支持（使用恢复前请先应用 [202612260004_backup_restore_support.sql](supabase/migrations/202612260004_backup_restore_support.sql)，位于 0001..0003 之后）：`literature_records` 的删除、写入与失败回滚由服务端使用 `SUPABASE_SERVICE_ROLE_KEY` 的 service role 客户端执行，走 `validate_literature_record()` 中仅 `auth.role() = 'service_role'` 可用的专用恢复路径（仍校验 `user_id` 非空、trim `title` / `literature_id`、设置 `updated_at = now()`），因此任意历史日期及备份中原有的 `is_makeup` / `makeup_note` 都能原样恢复；普通登录用户的当天打卡与补卡规则不变。该服务端客户端严格限定 `.eq("user_id", 当前登录用户)`，且只用于这一张表。同一迁移还为 `flashcard_reviews` 补充了“仅本人可删除”的 RLS DELETE policy，恢复时该表与其余表一样使用登录用户客户端（JWT + RLS）清理自己的旧记录。其余表全部走用户上下文 RLS。未配置 `SUPABASE_SERVICE_ROLE_KEY` 时，恢复会在任何改动之前返回 503；导出不需要该 key。
-- 已知限制：恢复仍是“完整校验 + 快照 + 补偿回滚”，**不是数据库事务**；如果同一账号在恢复期间通过其它标签页并发写入，这些写入不在快照与回滚保护范围内，请不要在恢复期间写入数据。写入文献记录时触发器会把 `updated_at` 设为恢复（或回滚）时刻的 `now()`，不保留备份中的 `updated_at`；文献记录不再因历史日期或补卡规则被恢复预检阻断。未应用 `202612260004` 的数据库仍会复现历史文献打卡被旧触发器拒绝、`flashcard_reviews` 无法被本人删除的问题。单个备份文件最大 20 MB；超过导出上限时接口返回错误而不是生成无法导入的文件。
+- 页面提供“打开口语练习测试”的快捷入口。
+- 设置页下方还有**数据备份与恢复**，见[“数据备份与恢复”](#数据备份与恢复)。
 
 **教材学习**
 
@@ -42,19 +39,20 @@
 - 章节笔记：每章一条 Markdown 笔记。教材精读页的“章节笔记”弹窗可编辑、预览、保存、导出 `.md`，或导入 `.md`/`.markdown` 并确认覆盖；独立页 `/textbook/notes`（侧栏“章节笔记”）按部/篇列出 21 章，支持“全部 / 已写笔记 / 未写笔记”筛选、按章节标题或部/篇名搜索，以及 Modal 编辑、预览、清空、导出/导入（导入先预览再确认覆盖，≤ 400 KB）和“去精读”跳转。
 - 全文搜索 `/search`：只检索教材知识点的标题、正文，以及自己的章节笔记；结果标明来源、标题和匹配片段，可回到教材定位。不搜索题库、口语记录或网络。
 - 闪卡 `/textbook/review`：正面知识点标题、背面正文；新卡当天入队；标记“会”3 天后复习，“模糊”1 天后复习，“不会”留在当天队尾再出现；显示今日剩余与今日已复习次数。
-- 章 PDF 参考：每章可打开“PDF 参考”；登录后由服务端鉴权，用 service role 生成约 1 小时有效的签名链接，指向私有 Storage bucket 中的按章拆分 PDF。
+- 章 PDF 参考：每章可打开“PDF 参考”。点击后由**当前已登录的浏览器**调用 Supabase Storage 的 `createSignedUrl`，生成约 1 小时有效的签名链接并打开私有 bucket 中按章拆分的 PDF。该功能依赖迁移 `0005` 的 storage 读取 policy；bucket 仍为私有。没有服务端 PDF 接口。
 
 **文献打卡 `/literature`**
 
 - 文献记录字段：日期、文献题目、文献 ID 号（如 DOI、PMID 或自己的编号）；按日期倒序，支持新增、编辑、删除；不保存原文和译文。
 - 当天有记录即视为当天打卡。月历显示已打卡、补卡、未打卡，以及今天待记录、未来日期等状态；可切换月份并回到本月。
-- 漏卡可在“最近 7 天内（含今天往前第 7 天）”补卡，且必须在当天之前；每月最多补卡 2 次（按漏卡日期所在自然月统计），必须填写一句备注；补卡计入连续打卡天数。页面显示本月补卡已用次数；服务端触发器同时校验这些规则。
+- 漏卡可在“最近 7 天内（含今天往前第 7 天）”补卡，且必须在当天之前；每月最多补卡 2 次（按漏卡日期所在自然月统计），必须填写一句备注；补卡计入连续打卡天数。页面显示本月补卡已用次数；数据库触发器同时校验这些规则。
 - 统计：连续打卡天数、本月已打卡数、本月补卡已用数。今天还没打卡但昨天有记录时，连续天数仍延续；断档后从最近连续段重新计算。
 
 **英语口语与表达积累**
 
 - 口语题库 4 类 × 6 题 = 24 题：自我介绍、科研经历、为什么学肿瘤、读研规划；每题有英文题目、中文题意、提示词与固定参考范文。
-- 文字回答（至少 20 个字符）提交给 AI：给出内容完整性与连贯性两方面的评价（各含 1–5 分维度分和评语）、1 个亮点、2 条改进建议（不设总分与排名）。同屏展示该题的固定参考范文。
+- 文字回答（至少 20 个字符）提交后，由**浏览器直接请求你在设置页配置的 OpenAI 兼容服务商**：给出内容完整性与连贯性两方面的评价（各含 1–5 分维度分和评语）、1 个亮点、2 条改进建议（不设总分与排名）。同屏展示该题的固定参考范文。
+- 若还没有在设置页保存 AI 配置，页面会提示先到“设置”页填写；已输入的回答保留，不新增练习记录。调用失败时同样不写入练习记录。
 - 可从参考范文中逐句收藏，或从反馈的亮点、建议中收藏好句和表达；固定标签为开场白、连接词、专业表达、观点表达、总结收尾、好句，也可添加自由标签与备注。
 - 表达积累 `/expressions`：可按标签筛选、搜索表达内容、备注或标签，支持手动添加与删除，也可同时使用筛选和搜索。
 - 练习记录：保存题目、我的回答、反馈、时间与当时的参考范文快照，可回看历史。
@@ -65,108 +63,156 @@
 - 刷题时每题可标记“会 / 模糊 / 不会”；可加入或移出错题本，错题本有独立入口 `/interview/mistakes`。
 - 面试题支持 JSON 批量导入：粘贴或选择 `.json` 文件，先解析预览（可导入、重复跳过、错误原因），确认后入库；一次最多 200 题；导入的题仅本人可见，不会改动内置题库。
 - 模拟设置：题数 3–10 题、默认 5 题；追问模式为温和追问或压力追问；从可用题库随机抽题，同一场不重复。
-- 服务器时间戳计时：主答思考建议 60 秒、作答 180 秒；每轮追问思考 30 秒、作答 90 秒。超时只提醒、不强制结束；记录总用时、思考用时与作答用时，刷新或暂离后按已保存的阶段时间继续。
-- 每题最多 3 轮追问，每轮均保存追问、我的回答与 AI 反馈；第 3 轮后收束，给出综合反馈和改进点。全部题目完成后进入复盘页 `/interview/mock/[id]/review`。
+- **计时使用当前浏览器的本地时间**（`Date.now()`，不再是服务器时间戳）：主答思考建议 60 秒、作答 180 秒；每轮追问思考 30 秒、作答 90 秒。超时只提醒、不强制结束；记录总用时、思考用时与作答用时，刷新或暂离后按已保存的阶段时间继续。
+- 每题最多 3 轮追问，每轮均保存追问、我的回答与 AI 反馈；第 3 轮后收束，给出综合反馈和改进点。全部题目完成后进入复盘页 `/interview/mock/session/review/?id=…`；考场地址是 `/interview/mock/session/?id=…`。
 - 复盘页展示题目、主答、每轮追问与反馈、收束反馈、改进点、参考答案与关键词、本题及本场用时。`/interview/mock` 保留历史和进行中的模拟：已完成的可查看复盘，未完成的可以继续作答。
 
-## 技术栈与目录结构
+## 技术栈与静态架构
 
-- Next.js 15 App Router + React 19 + TypeScript 5 + Tailwind CSS v4
-- 运行时：本地开发建议 Node.js 20 LTS 或更新版本；阿里云部署步骤统一使用 Node.js 22 LTS
-- Supabase：PostgreSQL、Auth、Storage（`@supabase/ssr`、`@supabase/supabase-js`）
-- Markdown：`react-markdown`、`remark-gfm`、`remark-math`、`rehype-katex`、`katex`
-- OpenAI 兼容 Chat Completions API（仅服务端调用；默认预设 DeepSeek，可切换预置服务商或自定义 Base URL、模型与 Key）
-- 工具与测试：Node.js 脚本（ESM）、`pg`、`pdf-lib`、Vitest
+- **前端**：Next.js 15 App Router（`output: "export"` 纯静态导出）+ React 19 + TypeScript 5 + Tailwind CSS v4。
+- **数据与认证**：Supabase（PostgreSQL、Auth、Storage）。浏览器通过 `@supabase/ssr` / `@supabase/supabase-js` 使用登录用户的 JWT 访问数据，全部业务表由 RLS 隔离。
+- **AI**：浏览器直接调用用户所填服务商的 OpenAI 兼容 `/chat/completions` 接口；没有本站服务端转发。
+- **部署**：GitHub Pages（GitHub Actions，Node.js 22）。
+- **Markdown**：`react-markdown`、`remark-gfm`、`remark-math`、`rehype-katex`、`katex`。
+- **工具与测试**：Node.js 脚本（ESM）、`pg`、`pdf-lib`、Vitest。
+- **运行时**：推荐 Node.js 22 LTS（与部署 workflow 一致；本机较新的 LTS 也可用于开发）。
+
+`next.config.ts` 的要点：
+
+- `output: "export"`、`trailingSlash: true`、`images: { unoptimized: true }`；
+- `basePath` 取自构建时的 `NEXT_PUBLIC_BASE_PATH`（GitHub Actions 设为 `/fushi`），本地留空；
+- `npm run build` 生成 `out/`（含 `404.html` 与 `.nojekyll`），不存在 `out/api`；
+- `npm start` 不是 `next start`，而是 `node scripts/serve-static.mjs`：只读取项目内 `out/`，默认端口 3000，支持 `PORT` 与 `HOST`，不读取 `.env.local`；
+- 仓库里没有 `src/app/api`、Next 中间件或服务端会话认证；旧的 API 路由（服务端 AI、AI 配置、备份、PDF 签名）均已删除。
+
+> 历史遗留说明：`src/lib/supabase/server.ts`、`src/lib/ai-key.ts`、`src/lib/ai-key-crypto.ts`、`src/lib/backup-server.ts` 等旧服务端 helper 仍留在仓库中，部分旧单元测试也仍引用它们；它们**不被静态页面引用、不参与静态构建**，不需要为它们配置服务端密钥或 AI 环境变量。运行时不需要 `SUPABASE_SERVICE_ROLE_KEY`；该 key 只用于本地初始化/导入脚本（见下文）。
+
+## 目录结构
 
 ```text
-src/app/                  页面与 API 路由
+src/app/                  页面（纯静态导出，无 api/ 目录）
   login/                  登录页与登录表单
-  (app)/                  登录后页面：dashboard、textbook（含 textbook/notes/page.tsx 章节笔记页、
-                          textbook/review）、search、literature、speaking、expressions、
-                          interview（含 mistakes、mock、mock/[id]、mock/[id]/review）、settings
-  api/                    ai/speaking、mock、mock/question、settings/ai-key、settings/backup、textbook/pdf
-src/components/           通用 UI、AppShell、BrandMark、Markdown 渲染、Modal、口语反馈、表达收藏弹窗
+  (app)/                  登录后页面：dashboard、textbook（含 textbook/notes 章节笔记页、
+                          textbook/review 闪卡）、search、literature、speaking、expressions、
+                          interview（含 mistakes、mock、mock/session、mock/session/review）、settings
+src/components/           通用 UI、AuthGate（浏览器登录守卫）、AppShell、BrandMark、
+                          Markdown 渲染、Modal、口语反馈、表达收藏弹窗
 src/lib/                  常量、日期/打卡纯函数（study.ts）、AI 提示与解析（ai.ts）、
-                          AI 服务商预设/校验/来源解析（ai-config.ts）、
-                          AI cookie 加密与解析（ai-key-crypto.ts、ai-key.ts）、
-                          教材高亮纯函数与 rehype 插件（textbook-highlights.ts、rehype-textbook-highlights.ts）、
-                          学习数据备份格式/校验（backup.ts）与备份服务端实现（backup-server.ts）、Supabase 客户端
+                          AI 服务商预设/校验（ai-config.ts）、
+                          浏览器 AI 配置与口语请求（client-ai.ts）、
+                          浏览器模拟面试读写（mock-client.ts、mock-flow.ts）、
+                          教材高亮纯函数与 rehype 插件、章节笔记校验、
+                          备份格式/校验（backup.ts）与浏览器备份实现（backup-client.ts）、
+                          浏览器 Supabase 客户端（supabase/client.ts、supabase/env.ts）
+                          （supabase/server.ts、ai-key*.ts、backup-server.ts 为历史遗留，不参与静态构建）
 content/                  speaking-questions.json、interview-questions.json、textbook-outline.json
-supabase/migrations/      数据表、RLS、RPC、约束与触发器（按文件名顺序执行：202612260001_init.sql 初始化、202612260002_fix_review_flashcard.sql 闪卡函数修复、202612260003_textbook_highlights.sql 教材高亮、202612260004_backup_restore_support.sql 备份恢复支持）
-scripts/                  apply-schema、seed-questions、build-textbook、import-textbook；scripts/lib/textbook-format.mjs 负责正文分段合并
-tests/                    Vitest 单元测试（8 个文件：study、textbook-format、textbook-highlights、AI 返回解析与演示反馈、AI 服务商配置与回退、AI Key 加密、学习数据备份校验、0004 迁移静态约束）
-docs/                     教材整理审计、内容复核、人工验收清单、QA 结果（QA-RESULT.md）
+supabase/migrations/      0001 初始化、0002 闪卡函数修复、0003 教材高亮、0004 备份恢复支持、
+                          0005 PDF storage 读取 policy、0006 文献恢复 RPC（按文件名顺序执行）
+scripts/                  serve-static.mjs（静态预览）、apply-schema、seed-questions、build-textbook、
+                          import-textbook；scripts/lib/textbook-format.mjs 负责正文分段合并
+tests/                    Vitest 单元测试（14 个文件）
+docs/                     QA-RESULT.md（最新验收）、ACCEPTANCE.md（人工清单，见顶部历史说明）、
+                          CONTENT-REVIEW.md、textbook-audit.md、STATIC-DEPLOY.md（GitHub Pages 指南）
+.github/workflows/        deploy.yml（GitHub Pages 构建与部署）
 教材/                     本地原始 PDF、MinerU JSON、Markdown、派生正文与拆分 PDF（被 .gitignore 排除）
 ```
 
 ## 本地启动
 
-本地开发建议使用 Node.js 20 LTS 或更新版本（部署服务器统一使用 Node.js 22 LTS，见“部署到阿里云”），并在项目根目录执行命令。
+推荐 Node.js 22 LTS。以下命令在项目根目录执行。
 
 1. 安装依赖：
 
    ```powershell
-   npm install
+   npm ci
    ```
 
-2. 复制 `.env.example` 为 `.env.local`，只在本机填写真实值。`.env.local` 已被 `.gitignore` 排除，不要提交、截图或发给别人。变量说明：
+2. 复制 `.env.example` 为 `.env.local`，只在本机填写真实值。`.env.local` 已被 `.gitignore` 排除，不要提交、截图或发给别人。静态构建只需要公开的 `NEXT_PUBLIC_*` 变量：
 
-   | 变量 | 从哪里获取 / 默认值 | 用途与注意 |
+   | 变量 | 是否必需 | 用途与注意 |
    | --- | --- | --- |
-   | `NEXT_PUBLIC_SUPABASE_URL` | Supabase → Project Settings → API 的 Project URL | 浏览器端使用的 Supabase 地址；会进入前端代码，但地址本身可公开，权限由 RLS 控制。 |
-   | `NEXT_PUBLIC_SUPABASE_ANON_KEY` | 同上：anon / publishable key | 浏览器端公开 key，不是 service role。 |
-   | `SUPABASE_SERVICE_ROLE_KEY` | 同上：service_role / secret key | **仅服务端与本地导入脚本使用**；生成 PDF 签名链接、导入题库/教材，以及派生站内 AI Key / 服务商配置 cookie 的加密密钥（HKDF-SHA256）。变更该值会使已保存的站内 Key 与配置失效。不要加 `NEXT_PUBLIC_` 前缀。 |
-   | `SUPABASE_DB_URL` | Supabase → Connect → Postgres 连接串（Session pooler 或直连，含数据库密码，按连接串提示保留 `sslmode=require`） | **只用于本机执行 `npm run db:apply` 迁移**，不是应用运行时变量，也不要配置到阿里云或 Vercel 的应用环境。 |
-   | `AI_API_KEY` | 任一所选服务商的 API Key | 可选，仅服务端；配置后优先于“设置”页保存的站内 Key，正式部署推荐使用。不要加 `NEXT_PUBLIC_` 前缀。 |
-   | `AI_BASE_URL` | 默认 `https://api.deepseek.com` | 仅服务端；OpenAI 兼容 Base URL，应用会追加 `/chat/completions`，例如 `https://api.openai.com/v1`。只在 Key 来自环境变量时使用。 |
-   | `AI_MODEL` | 默认 `deepseek-chat` | 仅服务端；模型名以所选服务商为准。 |
-   | `DEEPSEEK_API_KEY` / `DEEPSEEK_BASE_URL` / `DEEPSEEK_MODEL` | 旧版兼容别名 | 未设置对应的 `AI_*` 时作为回退；仍是仅服务端变量，新部署请改用 `AI_*`。 |
-   | `AI_MOCK_RESPONSES` | `false`（默认） | `true` 只用于离线界面走查或自动化测试，会返回确定性的“演示反馈”；正常使用与生产必须为 `false`。 |
-   | `SUPABASE_TEXTBOOK_BUCKET` | 可选，默认 `textbook-pdf` | 教材 PDF 的私有 bucket 名；如改名，本地导入和部署环境必须一致。 |
+   | `NEXT_PUBLIC_SUPABASE_URL` | 必需 | Supabase → Project Settings → API 的 Project URL。会写入静态产物，地址本身可公开。 |
+   | `NEXT_PUBLIC_SUPABASE_ANON_KEY` | 必需 | 同页的 anon / publishable key（**不是 service role key**）。会写入静态产物，权限由 RLS 控制。 |
+   | `NEXT_PUBLIC_BASE_PATH` | 可选，默认空 | 站点部署在子路径时使用（如 GitHub Pages 的 `/fushi`）。**本地预览请留空，不要设为 `/fushi`**；`npm start` 不会做子路径重写，GitHub Actions 会设置 `/fushi`。 |
+   | `NEXT_PUBLIC_SUPABASE_TEXTBOOK_BUCKET` | 可选，默认 `textbook-pdf` | 教材 PDF 的私有 bucket 名，需与导入时一致。当前 deploy.yml 只传两个 Supabase 变量，未传此项，即部署使用默认 `textbook-pdf`；若改 bucket，需同时在 workflow 的构建 env 中补上同名变量。 |
+   | `SUPABASE_SERVICE_ROLE_KEY` | 静态运行时不需要 | **仅本地维护脚本**（`db:seed`、`db:import-textbook`）使用。不要加 `NEXT_PUBLIC_` 前缀，不要填到 GitHub Actions Variables，不要提交。 |
+   | `SUPABASE_DB_URL` | 静态运行时不需要 | **仅本机 `npm run db:apply` 迁移**使用。不是应用运行时变量，不要部署到静态构建。 |
+   | `SUPABASE_TEXTBOOK_BUCKET` | 静态运行时不需要 | 可选，仅本地 `import-textbook` 上传 PDF 时使用的 bucket 名，默认 `textbook-pdf`；若自定义，要与 `NEXT_PUBLIC_SUPABASE_TEXTBOOK_BUCKET` 一致。 |
 
-   只有 `NEXT_PUBLIC_SUPABASE_URL` 与 `NEXT_PUBLIC_SUPABASE_ANON_KEY` 使用 `NEXT_PUBLIC_` 前缀。任何 service role、数据库连接串或 AI 服务 API Key 都**不得**写成 `NEXT_PUBLIC_*`——这类变量会被打包进浏览器代码；也不要把真实密钥写进文档或 `.env.example`。
+   **AI 配置不需要环境变量。** 登录后到“设置”页填写即可（存当前浏览器）。旧的 `AI_API_KEY`、`AI_BASE_URL`、`AI_MODEL`、`DEEPSEEK_*` 及 `AI_MOCK_RESPONSES` 只属于历史服务端实现或单元测试，不参与静态站点运行时；不要在 `.env.local` 或 GitHub Variables 里配置它们并期待生效。`.env.example` 只使用占位值，任何真实 Key 都不要写进文档或示例。
 
-3. 初始化数据库。确保 Supabase 项目已创建、`.env.local` 已填好，然后任选一种：
+3. 初始化 Supabase（**仅全新环境需要**）。已有项目已执行 `0001`–`0006` 的，可以跳过本步，不要重复导入：
+   - 在 Supabase SQL Editor **按文件名顺序**执行 `supabase/migrations/` 下全部 6 个迁移（`0001` → `0006`），或在本机填好 `SUPABASE_DB_URL` 后执行 `npm run db:apply`。不要只执行 `0001`。
+   - 导入内置口语题与面试题：`npm run db:seed`（需要本机的 `SUPABASE_SERVICE_ROLE_KEY`；当前为 24 道口语题、40 道面试题）。
+   - 导入教材：`npm run db:import-textbook`（会先执行 `content:build`，再写入部/篇、章、节、知识卡，按章拆分 PDF 并上传私有 bucket）。需要原始 `教材/` 目录，该目录被 `.gitignore` 排除、不在仓库中；请在放有原书 PDF 与 MinerU JSON 的机器上执行。
+   - 以上三步也可用 `npm run db:setup` 串联。`db:apply` 面向首次初始化，不承诺可重复执行；如果已在 SQL Editor 执行过或中途报错，请先核对数据库状态，不要盲目重跑。迁移细节见[“数据库迁移（0001–0006）”](#数据库迁移00010006)。
 
-   ```powershell
-   npm run db:apply
-   ```
+4. 在 Supabase 控制台创建个人账号：Authentication → Users → 添加/创建用户（邮箱 + 密码）；如项目开启了邮箱确认，请先确认该用户。然后在 Authentication 设置中关闭公开注册（`Allow new users to sign up`，不同版本控制台位置略有差异）。应用本身没有注册界面。
 
-   或在 Supabase SQL Editor **按文件名顺序**执行 `supabase/migrations/` 下全部 SQL（当前 0001 初始化 + 0002 闪卡函数修复 + 0003 教材高亮 + 0004 备份恢复支持），不可只执行 0001；`npm run db:apply` 会自动包含全部迁移。
-
-   `db:apply` 会连接 `SUPABASE_DB_URL`，按文件名顺序执行 `supabase/migrations/` 下的 SQL。它面向首次初始化，**不承诺可重复执行**（未确认幂等）；如果在 SQL Editor 已经执行过或中途报错，请先核对数据库当前状态，不要盲目重跑。
-
-4. 导入内置口语与面试题库：
+5. 构建静态站点并本地预览：
 
    ```powershell
-   npm run db:seed
+   npm run build
+   npm start
    ```
 
-   需要 `NEXT_PUBLIC_SUPABASE_URL` 与 `SUPABASE_SERVICE_ROLE_KEY`。脚本按 `id` upsert，当前题库为 24 道口语题、40 道面试题，并在末尾打印校验数量。
-
-5. 整理并导入教材（会自动先执行 `content:build`）：
+   打开 <http://localhost:3000>，使用上一步的邮箱密码登录。`npm start` 只提供 `out/` 里的静态文件；修改代码或 `NEXT_PUBLIC_*` 变量后需要重新 `npm run build`。端口被占用时可指定 `PORT`，例如 PowerShell：
 
    ```powershell
-   npm run db:import-textbook
+   $env:PORT = "3001"; npm start
    ```
 
-   该命令由 `node scripts/build-textbook.mjs && node --env-file=.env.local scripts/import-textbook.mjs` 组成：先从本地 `教材/` 的 PDF 书签和 MinerU JSON 生成 `教材/derived/textbook.json` 等派生数据，再写入部/篇、章、节、知识卡，按章拆分 PDF、创建私有 bucket（若不存在）并上传，最后打印各表数量核对。
+   （bash 下为 `PORT=3001 npm start`。可选 `HOST=127.0.0.1` 限制监听地址。）
 
-   `教材/` 被 `.gitignore` 排除，所以新克隆的仓库不会带原始教材。运行前请把原书 PDF、MinerU 输出的 `…（上）.json`、`…（中）.json`、`…（下）.json` 放入项目的 `教材/` 目录（当前本地文件名形如 `临床肿瘤学 第五版（上）.json`）。目录文件 `content/textbook-outline.json` 已随项目提供。
+   开发调试可用 `npm run dev`（Next 开发服务器，默认 <http://localhost:3000>）；验收和发布前请以 `npm run build` + `npm start` 的静态产物为准。
 
-   以上三步也可以按顺序用 `npm run db:setup` 串联执行（`db:apply` → `db:seed` → `db:import-textbook`）。
+6. （可选）登录后打开侧边栏“设置” `/settings`，选择服务商预设或自定义，填写 Base URL、模型与 API Key，保存后配置只存在当前浏览器的 `localStorage`（键 `fushi_ai_config_v1`）。可在设置页点击“打开口语练习测试”验证反馈。没有配置 AI 时，口语与模拟面试会提示先到设置页，不会伪造反馈，也不会写入失败的练习记录。
 
-6. 在 Supabase 控制台创建个人账号：Authentication → Users → 添加/创建用户，使用邮箱和密码；如项目开启了邮箱确认，请先确认该用户。然后关闭公开注册——在 Authentication 设置中关闭 `Allow new users to sign up`（不同版本控制台的位置可能略有差异，通常在 Sign In / Providers 或 User Signups 附近）。应用本身没有公开注册界面。
+### 新环境 Auth 建议配置
 
-7. 启动开发服务器：
+在 Supabase → Authentication → URL Configuration 中，把 Site URL 设为你的实际访问地址（本地开发为 `http://localhost:3000`，GitHub Pages 目标为 `https://lulu3103.github.io/fushi/`），并把对应地址与 `http://localhost:3000/**` 加入 Redirect URLs。邮箱密码登录本身不依赖邮件回跳，但建议保持这里与站点地址一致，避免后续确认/恢复邮件跳错。
 
-   ```powershell
-   npm run dev
-   ```
+## 数据库迁移（0001–0006）
 
-   打开 <http://localhost:3000>，使用上一步创建的邮箱密码登录。
+**用户当前项目已执行 `0001`–`0006`。** 全新环境请按文件名顺序全部执行，不可只执行 `0001`；本机可用 `npm run db:apply`（使用仅本机保存的 `SUPABASE_DB_URL`），或在 Supabase SQL Editor 依次整段执行。
 
-8. （可选）登录后打开侧边栏“设置” `/settings`，选择服务商预设（DeepSeek、OpenAI、通义千问、智谱、Kimi、硅基流动或自定义），填写 Base URL、模型与 API Key 并保存到当前浏览器；也可以在 `.env.local` 配置 `AI_API_KEY` / `AI_BASE_URL` / `AI_MODEL`（旧 `DEEPSEEK_*` 仍兼容）。站内 Key 与配置加密保存在当前浏览器的 HttpOnly cookie 中，有效期 30 天，不写入 Git、数据库或 localStorage；服务端环境变量优先。可在设置页点击“打开口语练习测试”验证反馈。
+| 文件 | 作用 | 静态版是否需要 |
+| --- | --- | --- |
+| `202612260001_init.sql` | 初始化内容表、用户学习表、RLS、RPC、文献/闪卡约束与触发器；共 15 张表 | 必需（基础） |
+| `202612260002_fix_review_flashcard.sql` | 修复 `review_flashcard` 中 `review_count` 列引用歧义（`42702`），只重建该函数 | 必需 |
+| `202612260003_textbook_highlights.sql` | 新增 `textbook_highlights` 教材高亮表与本人 RLS | 必需 |
+| `202612260004_backup_restore_support.sql` | 为 `flashcard_reviews` 补充本人 DELETE policy；并在 `validate_literature_record()` 中加入仅 `service_role` 可用的历史恢复分支 | 必需（取其中的 `flashcard_reviews` DELETE policy）；其 service_role 分支是历史兼容路径，静态站不使用 |
+| `202612270005_textbook_pdf_storage_read.sql` | 仅允许已登录角色 SELECT 私有 bucket `textbook-pdf` 中形如 `ch-XX.pdf` 的对象，供浏览器 `createSignedUrl` 使用；不把 bucket 改为公开 | **静态版必需** |
+| `202612270006_literature_restore_rpc.sql` | 新增 `restore_literature_records(p_rows jsonb)`：SECURITY DEFINER、仅 `authenticated` 可执行、函数内按 `auth.uid()` 强制归属；一次调用原子替换当前用户的文献记录，可恢复历史日期与备份中的补卡标记 | **静态版必需** |
+
+- 全库共有 16 张应用表（`0001` 的 15 张 + `0003` 的 `textbook_highlights`）。应用表均启用 RLS。
+- `0005` 与 `0006` 是静态化新增的迁移。PDF 参考依赖 `0005`；浏览器备份恢复的历史文献部分依赖 `0006`，`flashcard_reviews` 的删除依赖 `0004`。缺少这些迁移时，相关功能会报错。
+- 静态版备份恢复不再使用 `service_role` 客户端，也不需要 `SUPABASE_SERVICE_ROLE_KEY`：除文献记录走 `0006` 的受控 RPC 外，其余表都由当前登录用户的 JWT + RLS 读写。`0004` 中保留的 service_role 分支只是历史兼容，不要在浏览器中持有或使用 service role key。
+- `npm run db:seed` 与 `npm run db:import-textbook` 仍需要本机的 `SUPABASE_SERVICE_ROLE_KEY`。`db:seed` 按 `id` upsert 内置题库；从 JSON 中删题不会自动删除数据库中旧的同 id 记录。`db:import-textbook` 需要原始 `教材/` 目录（不在仓库中），并会创建/使用私有 Storage bucket。
+- 迁移与导入脚本的变量只写在本地 `.env.local`，**绝不进入静态构建产物，也不放到 GitHub Pages / GitHub Actions Variables**。
+
+## AI 配置、Key 与 CORS
+
+- **配置位置**：登录后的 `/settings` 页面。选择预设（DeepSeek、OpenAI、通义千问 / 阿里云百炼、智谱 BigModel、Kimi / 月之暗面、硅基流动、自定义），填写 Base URL、模型和 API Key；保存到当前浏览器的 `localStorage`，键为 `fushi_ai_config_v1`。配置**不会**同步到其他设备或浏览器。
+- **没有服务端**：口语反馈与模拟面试的主答/追问请求，全部由浏览器向配置的 Base URL 追加 `/chat/completions` 后直接 POST，请求携带 `Authorization: Bearer <API Key>`。本站不接收、不保存、不转发 API Key；也不存在服务端环境变量配置 AI 的入口。
+- **Key 的实际安全边界**：Key 以明文 JSON 存在 `localStorage` 中。它不会出现在页面回显、数据库、备份、Git 或本站请求里，但**同一浏览器、同源下的页面脚本、浏览器扩展或能操作你设备的人可能读到它**。请只在个人设备使用，避免公共/共享电脑；不用时在设置页“清除已保存配置”，或清理该站点的浏览器数据。清除浏览器数据、使用无痕模式或更换浏览器后需要重新填写。请只填写可信的 Base URL——Key 会作为 `Authorization` 头发送给该地址。
+- **校验**：Base URL 仅允许 http/https（允许 localhost / 内网地址，最多 2048 字符，不支持 query、锚点、内嵌账号密码）；模型 1–120 字符且不能含换行；Key 8–300 字符且不能含空格或换行。已保存过 Key 时留空保存只更新 Base URL 与模型。
+- **请求行为**：首次请求带 `response_format: {"type":"json_object"}`；若服务商返回 400/422 或错误明确表示不支持，则去掉该字段重试一次；两次尝试共用约 50 秒超时。其他错误不重试，错误提示不回显 Key 或上游正文。服务商返回的内容仍需通过原有的 JSON 提取与结构校验。
+- **CORS 是硬前提**：浏览器直连要求服务商允许来自站点 Origin 的跨域请求（GitHub Pages 上为 `https://lulu3103.github.io`，本地为 `http://localhost:3000`），并允许 `Authorization` 与 `Content-Type` 请求头。**本版没有服务端代理**；如果服务商不允许浏览器跨域，口语/模拟面试的 AI 调用就无法使用，需要换一个允许 CORS 的 OpenAI 兼容服务商或自建网关。
+- **验证状态**：2026-12-27 的静态验收只使用了**本地 OpenAI 兼容 CORS mock**（监听 `127.0.0.1:3221`，放行本地 3000 Origin；记录到 13 次 POST + 13 次 OPTIONS，全部 200），未使用真实外部 AI Key。更早的无 Key 预检显示 DeepSeek、通义千问 DashScope、Kimi / Moonshot、SiliconFlow、OpenRouter 返回了可放行的 CORS 响应头；**OpenAI 未确认，智谱未确认；真实浏览器跨域 POST、Key 有效性、模型质量、限流/超时/错误分支均未验证**。预检通过不等于真实调用通过，请以你实际使用的服务商为准。
+- **旧 Mock 模式**：旧的 `AI_MOCK_RESPONSES=true` 演示反馈属于服务端历史实现，**不是静态站点运行时配置**。静态版没有内置 AI 演示模式；未配置或调用失败时显示错误，不伪造反馈。验收中的“mock”指上述本地 OpenAI 兼容 HTTP mock 服务。
+
+## 数据备份与恢复
+
+备份入口在设置页下方“数据备份与恢复”。**导出、预览、校验、恢复全部在浏览器中完成**：使用当前登录用户的 Supabase JWT 与 RLS，没有备份 API，不需要 service role key。
+
+- **导出**：点击“导出全部学习数据”，在浏览器读取当前用户的数据并生成 Blob 下载 `fushi-backup-YYYYMMDD-HHmm.json`（上海时间）。单个备份文件上限 20 MB；单表最多 100,000 行、总计最多 300,000 行，超出时导出会报错而不是生成无法导入的文件。
+- **内容**：JSON 顶层为 `{ app: "复试备考系统", version: 1, exportedAt, tables }`，`tables` 包含 11 张表：`chapter_notes`、`flashcards`、`flashcard_reviews`、`textbook_highlights`、`literature_records`、`speaking_attempts`、`expressions`、`interview_questions`（仅 `owner_id = 当前用户` 的自导入题）、`interview_progress`、`mock_sessions`、`mock_session_questions`。查询带当前用户上下文（RLS），按归属列过滤并按稳定顺序分页取完。
+- **不包含**：API Key、AI 配置（`localStorage` 的 `fushi_ai_config_v1`）、密码/登录凭据、共享教材（`textbook_parts`、`textbook_chapters`、`textbook_sections`、`textbook_cards`）、口语题库（`speaking_questions`）、内置面试题（`owner_id is null`）以及其他用户的数据。导入不会修改或清除 AI 配置，也不会改变登录状态。
+- **导入**：点击“选择备份文件”先在浏览器本地解析并显示导出时间、各表行数与总量；勾选“我已了解……”并二次确认后，才执行覆盖恢复。会校验 20 MB 大小、JSON 结构、`app`、`version = 1`、`exportedAt`、11 张表白名单（缺一不可）、行数上限、字段白名单与类型/枚举/范围/长度、表内唯一键及备份内部引用；未知表、未知字段、未知版本都会以中文错误拒绝。`user_id` / `owner_id` 一律忽略并改写为当前登录用户。
+- **恢复语义**：覆盖当前账号的上述 11 张表（保留原 `id` 与关联关系，包括自导入题的外键关系），不触碰内置题库、共享内容和登录账号。先抓取一份与导出相同的当前快照，并做数据库引用预检；随后对 10 张核心表按删除/写入顺序用用户 JWT + RLS 替换并逐表核对行数，最后通过 `restore_literature_records` RPC **原子**替换 `literature_records`。任何一步失败都会尝试用快照把已触碰的表写回，并返回是否已回滚；回滚也失败时会明确提示当前数据可能不完整。
+- **数据库依赖**：`flashcard_reviews` 的本人 DELETE 依赖 `0004`；历史文献恢复依赖 `0006` 的 RPC（函数内校验 `auth.uid()`，只操作当前用户自己的记录）。其余表走 RLS。`0006` 允许恢复任意历史日期与备份中原有的 `is_makeup` / `makeup_note`，同时不放松普通用户当天打卡与补卡规则。写入文献时触发器仍会把 `updated_at` 设为恢复时刻的 `now()`，不保留备份中的 `updated_at`。
+- **已知限制**：10 张核心表通过多次 PostgREST 请求完成，**不是跨表数据库事务**；“完整校验 + 快照 + 补偿回滚”不能防止恢复期间同一账号在其它标签页的并发写入（这些写入不在快照与回滚保护范围内）。恢复期间请不要在其他标签页写入数据。`literature_records` 的单表替换是原子的（RPC 内一条语句/事务）。
 
 ## 内容整理说明
 
@@ -192,172 +238,77 @@ docs/                     教材整理审计、内容复核、人工验收清单
 ## 隐私与安全
 
 - **不入库的文件**：`.gitignore` 排除了 `.env.local`、`.env.*.local` 和整个 `教材/` 目录（原始 PDF、MinerU JSON、Markdown、派生正文、拆分 PDF），也排除 `_tools/`、`_cache/` 等本地临时产物。仓库里只应保留占位值的 `.env.example`；不要把真实密钥、教材原文或拆分 PDF 放进 Git、GitHub Desktop 的提交列表或公开网盘。
-- **教材与章节 PDF**：原始教材留在本地 `教材/`；章节 PDF 另存于 Supabase Storage 的私有 bucket（默认 `textbook-pdf`，public 为 `false`）。页面的“PDF 参考”请求 `/api/textbook/pdf?chapter=ch-XX`，服务端先校验登录，再用 service role 生成约 1 小时有效的签名链接；未登录访问该 API 返回 401。不要把 bucket 改成公开。
-- **RLS 隔离**：16 张应用表均启用 Row Level Security。笔记、闪卡及复习记录、教材高亮、文献记录、口语练习与表达、面试进度、导入的面试题、模拟场次均按 `auth.uid()` 限定为本人读写；教材内容与内置题库/口语题为登录后只读。匿名角色（anon）对应用表的相关权限已被收回。
-- **密钥与访问边界**：`SUPABASE_SERVICE_ROLE_KEY`、数据库连接串及服务端 AI 服务 API Key（`AI_API_KEY`，兼容 `DEEPSEEK_API_KEY`）只放在本机或服务器的 `.env.local` / 受保护的进程环境变量（例如 systemd `EnvironmentFile`）；不要加 `NEXT_PUBLIC_` 前缀。AI 仅由 API 路由（`/api/ai/speaking`、`/api/mock/question`）在服务端调用配置的 OpenAI 兼容服务商，浏览器请求体不能指定 Key 或 Base URL。用户也可在登录后的“设置”页配置服务商：API Key 与 Base URL/模型仅通过同源请求提交给服务端，经 AES-256-GCM 加密后写入当前浏览器的 HttpOnly、SameSite=Lax、Path=/ cookie（30 天有效；Key cookie 为 `study_ai_key`，配置 cookie 为 `study_ai_config`），不写入 localStorage、数据库或 Git；接口只返回是否配置、来源、Base URL、模型与是否已保存 Key 的布尔值，不会返回 Key 明文或密文。加密密钥由 `SUPABASE_SERVICE_ROLE_KEY` 经 HKDF-SHA256 派生；该服务端密钥变更后旧 cookie 无法解密。请只填写可信的 Base URL——调用时 Key 会作为 `Authorization` 头发送给该地址。
-- **`AI_MOCK_RESPONSES=true` 只用于离线走查**：此时口语反馈和模拟追问是固定的演示内容（页面会标注“演示反馈”），不调用真实模型且无需 Key；正常使用、演示给他人看和部署时都必须设为 `false`。
+- **静态站点没有秘密服务端**：所有 `NEXT_PUBLIC_*` 变量都会进入公开的前端产物，只允许放 `NEXT_PUBLIC_SUPABASE_URL`、`NEXT_PUBLIC_SUPABASE_ANON_KEY` 这类公开值（以及可选的 base path / bucket 名）。`SUPABASE_SERVICE_ROLE_KEY`、`SUPABASE_DB_URL` 只留在本机维护环境，不要加 `NEXT_PUBLIC_` 前缀，不要填入 GitHub Pages 构建变量或任何前端代码。**AI API Key 不是构建期变量**，由每个用户在设置页填写在自己的浏览器 `localStorage` 中。
+- **RLS 是数据安全边界**：16 张应用表均启用 Row Level Security。笔记、闪卡及复习记录、教材高亮、文献记录、口语练习与表达、面试进度、导入的面试题、模拟场次等均按 `auth.uid()` 限定为本人读写；教材内容与内置题库/口语题为登录后只读；匿名角色（anon）对用户数据的访问被拒绝。公开静态 HTML 中的登录守卫只是体验层，**不要把它当作权限控制，也不要为了“方便”关闭 RLS**。
+- **教材与章节 PDF**：原始教材留在本地 `教材/`；章节 PDF 另存于 Supabase Storage 的私有 bucket（默认 `textbook-pdf`，`public=false`）。`0005` 仅允许已登录角色读取该 bucket 中匹配 `ch-XX.pdf` 的对象；页面的“PDF 参考”由浏览器调用 `createSignedUrl` 得到约 1 小时有效的签名链接。不要把 bucket 改成公开；签名 URL 在有效期内可被拿到链接的人访问，请不要转发。
+- **AI 配置的边界**：Key 存在当前浏览器的 `localStorage`（明文），可被同源脚本/扩展读取；仅建议个人设备使用，只填可信的 Base URL，不用时清除配置。备份不包含它，清除浏览器数据或换浏览器后需要重新填写。旧服务端 cookie 配置方式已不再是当前实现。
+- **`SUPABASE_SERVICE_ROLE_KEY` 仅限本机维护**：只供 `npm run db:seed`、`npm run db:import-textbook` 等本地脚本使用；静态站点运行与浏览器备份恢复都不需要它。`0004` 中保留的 service_role 恢复分支也不由浏览器调用。
 - **账号**：个人使用，应用不提供注册界面；务必在 Supabase Authentication 关闭公开注册，只使用你在控制台创建并确认过的邮箱密码账号。
 
 ## 常用脚本
 
 | 命令 | 用途 |
 | --- | --- |
-| `npm run dev` | 启动本地开发服务器（<http://localhost:3000>）。 |
-| `npm run build` | 生产构建（Next.js）。 |
-| `npm run start` | 启动已构建的生产服务器（可用 `-- -H 127.0.0.1 -p 3000` 指定监听地址和端口）。 |
+| `npm run dev` | 启动本地开发服务器（Next 开发模式，<http://localhost:3000>）用于开发调试。 |
+| `npm run build` | 静态导出构建，生成 `out/`（Next.js `output: "export"`）。 |
+| `npm start` | 用 `scripts/serve-static.mjs` 预览 `out/`（默认端口 3000；支持 `PORT`、`HOST`）。不是 `next start`。 |
 | `npm run typecheck` | TypeScript 类型检查（`tsc --noEmit`）。 |
-| `npm test` | Vitest 单元测试（8 个测试文件：study、教材正文分段合并、教材高亮、AI 返回解析与演示反馈、AI 服务商配置与回退、AI Key 加密、学习数据备份校验、0004 迁移静态约束）。 |
+| `npm test` | Vitest 单元测试（当前 14 个文件 / 202 项）。 |
 | `npm run content:build` | 从本地 PDF 书签与 MinerU JSON 重新生成派生教材和审计报告。 |
-| `npm run db:apply` | 使用 `SUPABASE_DB_URL` 应用 `supabase/migrations/` 中的 SQL。 |
-| `npm run db:seed` | 把 `content/` 中内置口语题库与面试题库按 `id` upsert 到 Supabase。 |
-| `npm run db:import-textbook` | 自动执行 `content:build`，再导入教材、拆分并上传章节 PDF 到私有 bucket。 |
+| `npm run db:apply` | 使用仅本机的 `SUPABASE_DB_URL` 按文件名顺序应用 `supabase/migrations/` 中的 SQL。 |
+| `npm run db:seed` | 把 `content/` 中内置口语题库与面试题库按 `id` upsert 到 Supabase（需要本机的 service role key）。 |
+| `npm run db:import-textbook` | 自动执行 `content:build`，再导入教材、拆分并上传章节 PDF 到私有 bucket（需要本机的 service role key 与 `教材/`）。 |
 | `npm run db:setup` | 依次执行 `db:apply`、`db:seed`、`db:import-textbook`。 |
 
-## 验证方式
+## 测试与验收
 
-先在项目根目录执行自动化检查，再按 [docs/ACCEPTANCE.md](docs/ACCEPTANCE.md) 在真实环境逐项手工验收：
+先在项目根目录执行自动化检查：
 
 ```powershell
 npm run typecheck
 npm test
 npm run build
+npm start   # 另开终端访问 http://localhost:3000
 ```
 
-- 以上是**验证命令**，结果以当前环境实际输出为准；最近一次自动化与云端验收记录见 [docs/QA-RESULT.md](docs/QA-RESULT.md)。`npm test` 是单元测试，覆盖日期/补卡/连续天数、教材正文分段合并、教材高亮文本校验/匹配/rehype 渲染、AI 返回解析、演示反馈、AI 服务商预设/校验/来源优先级、`response_format` 回退与超时、AI Key 加密往返/篡改/错误密钥、学习数据备份的格式/字段白名单/唯一约束/预览摘要/历史文献恢复不再阻断/恢复顺序，以及 `202612260004` 迁移中 service_role 恢复路径与 `flashcard_reviews` DELETE policy 的静态约束等纯逻辑，不等同于端到端测试或真实外部 AI 联调。
-- 真实 Supabase 的建表、Auth 登录、RLS、Storage 签名链接、教材与题库导入、备份恢复等已按 [docs/QA-RESULT.md](docs/QA-RESULT.md) 的记录在云端项目完成联调（2026-12-26）；真实外部 AI 尚未验证，AI 走查使用 mock 或本地 OpenAI 兼容 mock。仍可按 [docs/ACCEPTANCE.md](docs/ACCEPTANCE.md) 在真实环境复验，并完成阿里云部署后的检查。
-- 复核参考题目的内容时，请看 [docs/CONTENT-REVIEW.md](docs/CONTENT-REVIEW.md)；它记录了初始题库尚未经过导师/执业医师审阅。
+- **2026-12-27 最新静态版验收**（详见 [docs/QA-RESULT.md](docs/QA-RESULT.md)）：
+  - `npx tsc --noEmit` 退出 0；`npm test` **14 个测试文件 / 202 项全部通过**；`npm run build` 退出 0；`out/` 含 17 个页面、`404.html`、`.nojekyll`，无 `out/api`。
+  - 基础流程 E2E **76/76** 通过（浏览器端登录守卫与回跳、侧栏 11 项 active、搜索、正文高亮、章节笔记、文献打卡、0005 PDF 签名链接、浏览器备份导出/覆盖恢复、0006 历史文献 RPC 恢复）。
+  - 浏览器直连本地 CORS mock 的 AI / 模拟面试 E2E **166/166** 通过（设置页只写 `localStorage`、口语反馈、未配置 AI 提示、3 题三轮追问与复盘）；mock 请求记录 13 次 POST + 13 次 OPTIONS 全部 200。**未使用真实外部 AI Key。**
+  - `NEXT_PUBLIC_BASE_PATH=/fushi` 构建通过；以本地临时挂载 `/fushi` 的方式验证了 19 项 HTTP 检查与 9 项登录/导航冒烟检查（未实际部署到 GitHub Pages）。安全扫描确认 `out/` 中无 service role key、无 `out/api`。
+- **历史上服务端版的验收**（2026-12-26 数据层、浏览器 E2E、服务端 mock AI 等）记录在同一文档的前半部分，只作为旧架构的历史记录，不代表当前静态版，也不能当作真实外部 AI 联调结果。
+- **未验证 / 限制**：真实外部 AI 服务商、GitHub Pages 实际部署、多浏览器/移动端、basePath 下的完整口语/模拟面试流程（只做了登录/首页/导航与资源冒烟）尚未验证。验收使用的是系统 Chrome headless。
+- 人工复验可参考本文档与 [docs/QA-RESULT.md](docs/QA-RESULT.md)；[docs/ACCEPTANCE.md](docs/ACCEPTANCE.md) 主体仍是服务端版历史清单，顶部已加醒目说明并标注明显过时的条目，静态版请勿直接按旧 API/服务端 cookie 步骤验收。
+- 复核参考题目内容时，请看 [docs/CONTENT-REVIEW.md](docs/CONTENT-REVIEW.md)；它记录了初始题库尚未经过导师/执业医师审阅。
 
-## 部署到阿里云（尚未执行）
+## 部署到 GitHub Pages（尚未执行，待确认）
 
-> **状态：源码已推送 GitHub，服务器尚未部署。** 以下以阿里云 ECS / 轻量应用服务器（Ubuntu 22.04/24.04）为例，使用 Nginx 反向代理与 systemd 守护；`<你的域名>` 等占位符请替换为实际值。本文档不虚构服务器 IP、域名、线上账号或已部署结果。
+> **状态：静态版尚未推送、尚未部署；以下为确认后的上线步骤，当前没有线上地址。** 目标地址（预期）为 <https://lulu3103.github.io/fushi/>，仓库为 <https://github.com/LuLu3103/fushi>（`main` 分支）。完整步骤与上线后检查表见 [docs/STATIC-DEPLOY.md](docs/STATIC-DEPLOY.md)。
 
-### 1. 准备与数据库
+仓库中**已经存在** `.github/workflows/deploy.yml`：
 
-- 服务器建议 2 核 2 GB 内存、20 GB 磁盘起；安全组 / 防火墙入方向放行 TCP 22（SSH）、80、443。中国大陆地域的服务器绑定域名对外提供网站前，需先完成 ICP 备案；把域名解析到服务器公网 IP 后再申请 HTTPS 证书。临时可用 `http://<服务器公网IP>:3000` 直连验证，但不要长期放行 3000 端口。
-- 已有 Supabase 项目与个人登录账号，并完成数据库、题库、教材导入。**全新数据库**首次部署时：在 Supabase SQL Editor **按文件名顺序**执行 `supabase/migrations/` 的 0001 初始化 → 0002 闪卡函数修复 → 0003 教材高亮 → 0004 备份恢复支持（不可只执行 0001），或在本机填好 `SUPABASE_DB_URL` 后执行 `npm run db:apply`（面向首次初始化，不承诺幂等，不要盲目重跑）；然后在持有原始教材的机器上执行 `npm run db:seed` 和 `npm run db:import-textbook`。**已有数据库不要重复执行迁移或导入。** `SUPABASE_DB_URL` 只用于迁移，不是运行时必需，不要配置到应用运行环境。教材原始文件不在公开仓库，`教材/` 不要提交。
+- 触发：推送到 `main` 或手动 `workflow_dispatch`；
+- 权限：`contents: read`、`pages: write`、`id-token: write`，使用 `github-pages` environment；
+- 构建：Node.js 22 → `npm ci` → 检查公开构建变量 → `npm run build`（环境变量：`NEXT_PUBLIC_BASE_PATH=/fushi`、`NEXT_PUBLIC_SUPABASE_URL=${{ vars.NEXT_PUBLIC_SUPABASE_URL }}`、`NEXT_PUBLIC_SUPABASE_ANON_KEY=${{ vars.NEXT_PUBLIC_SUPABASE_ANON_KEY }}`）→ 校验 `out/index.html`、`out/login/index.html`、`out/.nojekyll` → 上传 `out` 为 Pages artifact；
+- 部署：`actions/deploy-pages` 发布到 GitHub Pages。
 
-### 2. 安装 Node.js 22 并拉取 GitHub 代码
+上线前需要用户/管理员在 GitHub 上完成（**本轮均未操作**）：
 
-```bash
-sudo apt-get update
-sudo apt-get install -y ca-certificates curl gnupg git
-curl -fsSL https://deb.nodesource.com/setup_22.x | sudo -E bash -
-sudo apt-get install -y nodejs nginx certbot python3-certbot-nginx
-node -v    # 应显示 v22.x
+1. **确认发布并推送**：用户确认后，由维护者把本地 `main` 推送到 `https://github.com/LuLu3103/fushi` 的 `main`（本仓库目前领先于 GitHub，不要误以为已推送）。
+2. **Settings → Pages → Build and deployment → Source**：选择 **GitHub Actions**（不是 “Deploy from a branch”）。
+3. **Settings → Secrets and variables → Actions → Variables**（Repository Variables，不是 Secrets）：新增 `NEXT_PUBLIC_SUPABASE_URL` 与 `NEXT_PUBLIC_SUPABASE_ANON_KEY`，值来自 Supabase 的 Project URL 与 anon / publishable key。它们会进入公开静态构建产物，**不要填 service role key、数据库连接串或任何 AI Key**。
+4. （建议）在 Supabase → Authentication → URL Configuration 中把 Site URL / Redirect URLs 同步为 `https://lulu3103.github.io/fushi/` 与 `https://lulu3103.github.io/fushi/**`；保留本地开发地址。
+5. 推送 `main` 后自动运行工作流（或在 Actions → Deploy to GitHub Pages → Run workflow 手动触发），等待 build 与 deploy 两个 job 成功。
 
-sudo mkdir -p /opt/fushi && sudo chown "$USER":"$USER" /opt/fushi
-git clone https://github.com/LuLu3103/fushi.git /opt/fushi
-cd /opt/fushi
-```
+**basePath 说明**：仓库名 `fushi` 决定 GitHub Pages 项目页的子路径为 `/fushi`，workflow 已把 `NEXT_PUBLIC_BASE_PATH` 设为 `/fushi`。`next.config.ts` 读取它作为 `basePath`，配合 `trailingSlash: true`，页面内链接与 `_next` 资源会带 `/fushi/` 前缀。本地构建不设置该变量（保持根路径，便于 `npm start` 预览）；不要把它写死进 `.env.example` 的默认值。
 
-仓库是公开的，不需要把 GitHub token 写入服务器。以后更新：`cd /opt/fushi && git pull --ff-only && npm ci && npm run build`，再重启服务。
+上线后至少要验证：
 
-### 3. 配置运行环境变量（不提交）
-
-```bash
-cd /opt/fushi
-cp .env.example .env.local
-chmod 600 .env.local
-nano .env.local
-```
-
-至少填写 `NEXT_PUBLIC_SUPABASE_URL`、`NEXT_PUBLIC_SUPABASE_ANON_KEY`、`SUPABASE_SERVICE_ROLE_KEY` 和 `AI_MOCK_RESPONSES=false`；各变量含义与获取位置见“本地启动”的变量表。`SUPABASE_SERVICE_ROLE_KEY` 仅服务端使用；它也是站内 AI 配置 cookie 的加密派生材料，变更后已保存的站内配置会失效。`NEXT_PUBLIC_*` 会编入前端构建产物，修改后要重新 `npm run build`。
-
-AI 配置二选一：在 `.env.local` 设置 `AI_API_KEY`（及可选的 `AI_BASE_URL`、`AI_MODEL`，兼容旧 `DEEPSEEK_*`），由服务端统一使用；或留空，登录后到“设置”页选择预置/自定义 OpenAI 兼容服务商，Key 与配置加密保存在当前浏览器的 30 天 HttpOnly cookie 中。不要把任何密钥写成 `NEXT_PUBLIC_*`，不要提交 `.env.local`。`SUPABASE_TEXTBOOK_BUCKET` 可选（默认 `textbook-pdf`），若自定义需与教材导入时一致。`SUPABASE_DB_URL` 只用于迁移、不是运行时必需：服务器上的 `.env.local` 不需要填写，建议删掉从示例复制的该占位行，也不要配置到应用环境。Next.js 会自动读取 `.env.local`；如用 systemd，也可加 `EnvironmentFile=/opt/fushi/.env.local` 显式注入同一份变量。
-
-### 4. 安装依赖、构建并试运行
-
-```bash
-cd /opt/fushi
-npm ci
-npm run build
-npm run start -- -H 127.0.0.1 -p 3000
-```
-
-`npm run start` 是前台试运行：另开一个 SSH 终端执行 `curl -I http://127.0.0.1:3000/login`，确认有响应后回到原终端按 `Ctrl+C` 停止，再交给守护进程。生产环境必须保持 `AI_MOCK_RESPONSES=false`。
-
-### 5. 用 systemd 守护
-
-创建 `/etc/systemd/system/fushi.service`：
-
-```ini
-[Unit]
-Description=Fushi Next.js app
-After=network-online.target
-Wants=network-online.target
-
-[Service]
-Type=simple
-WorkingDirectory=/opt/fushi
-Environment=NODE_ENV=production
-EnvironmentFile=/opt/fushi/.env.local
-ExecStart=/usr/bin/npm run start -- -H 127.0.0.1 -p 3000
-Restart=always
-RestartSec=5
-
-[Install]
-WantedBy=multi-user.target
-```
-
-然后启用并检查：
-
-```bash
-sudo systemctl daemon-reload
-sudo systemctl enable --now fushi
-sudo systemctl status fushi --no-pager
-curl -I http://127.0.0.1:3000/login
-```
-
-以上示例以 root 身份运行服务，便于首次照做；长期使用建议在 `[Service]` 增加普通部署用户（如 `User=ubuntu`），并确保该用户能读取 `/opt/fushi` 与 `.env.local`。也可用 PM2 代替，启动命令相同（`npm run start -- -H 127.0.0.1 -p 3000`），并设置 `pm2 save`、`pm2 startup` 保证重启后恢复。查看日志：`sudo journalctl -u fushi -f`。
-
-### 6. Nginx 反向代理与 HTTPS
-
-1. 把域名的 DNS A 记录指向服务器公网 IP（有 IPv6 可加 AAAA）。
-2. 新建 `/etc/nginx/sites-available/fushi`，写入：
-
-   ```nginx
-   server {
-       listen 80;
-       listen [::]:80;
-       server_name <你的域名>;
-
-       location / {
-           proxy_pass http://127.0.0.1:3000;
-           proxy_http_version 1.1;
-           proxy_set_header Host $host;
-           proxy_set_header X-Real-IP $remote_addr;
-           proxy_set_header X-Forwarded-For $proxy_add_x_forwarded_for;
-           proxy_set_header X-Forwarded-Proto $scheme;
-       }
-   }
-   ```
-
-3. 启用站点并申请证书（Certbot 会改写配置、自动跳转 HTTPS 并设置续期）：
-
-   ```bash
-   sudo ln -s /etc/nginx/sites-available/fushi /etc/nginx/sites-enabled/fushi
-   sudo nginx -t && sudo systemctl reload nginx
-   sudo certbot --nginx -d <你的域名>
-   sudo certbot renew --dry-run
-   ```
-
-   如果服务器启用了 ufw，执行 `sudo ufw allow 'Nginx Full'`。阿里云安全组入方向放行 TCP 80/443；HTTPS 验证通过后，关闭临时放行的 3000 端口。也可用 Caddy 等反向代理替代 Nginx，由它自动申请证书；反向代理必须传递 `X-Forwarded-Proto`，站内 AI 配置 cookie 才能正确带 `Secure`。
-
-### 7. Supabase Authentication URL 设置
-
-在 Supabase → Authentication → URL Configuration：Site URL 设为 `https://<你的域名>`；Redirect URLs 加入 `https://<你的域名>/**`，本地开发保留 `http://localhost:3000/**`。再次确认邮箱密码 provider 已启用、公开注册（Allow new users to sign up）已关闭、个人账号已创建并按要求确认。
-
-### 8. 部署后检查
-
-- `https://<你的域名>` 能跳转 `/login`；用 Supabase 中的个人账号登录进入首页；隐身窗口直接访问 `/dashboard` 仍跳转登录页。
-- 抽查首页四个任务、教材与正文高亮、`/textbook/notes` 章节笔记、搜索、闪卡三按钮、文献日历/补卡、口语与表达、面试刷题/错题本、模拟三轮追问与复盘；设置页可保存/清除 AI 配置、能看到备份预览（不要随意对真实数据执行覆盖恢复）。
-- “PDF 参考”能打开；未登录调用 `/api/textbook/pdf?chapter=ch-01` 返回 401；Storage bucket 保持私有，签名链接约 1 小时过期。
-- AI 返回的是真实内容（`AI_MOCK_RESPONSES=false`）且已配置可用服务商；如提示未配置，检查 `.env.local` 的 `AI_API_KEY`（及兼容的 `DEEPSEEK_*`）后 `sudo systemctl restart fushi`，或确认登录用户已在“设置”页保存配置。**真实外部 AI 服务本轮未验证，请以你的服务商实际返回为准；`AI_MOCK_RESPONSES=true` 只用于走查，生产必须为 `false`。**
-- 在服务器上确认 `git ls-files .env.local 教材` 输出为空（两者均被 `.gitignore` 排除）；`git status --short` 为空；公开注册保持关闭。
-
-### 可选：Vercel（非当前推荐前提）
-
-如果之后仍想使用 Vercel，可把 GitHub 仓库导入 Vercel：Framework Preset 选 Next.js，根目录为含 `package.json` 的项目根目录，Build Command 为 `npm run build`，Install Command 用 `npm ci` 或默认。在 Project Settings → Environment Variables 配置与上面相同的运行时变量（**不要配置 `SUPABASE_DB_URL`**；`AI_MOCK_RESPONSES=false`；`NEXT_PUBLIC_*` 修改后需重新部署）。然后在 Supabase Authentication 把 Site URL / Redirect URLs 换成实际的 Vercel 域名；Vercel 使用 HTTPS，站内 cookie 会自动带 `Secure`。数据库迁移与题库/教材导入仍需按上文在首次部署前完成；Vercel 只是备选，阿里云方案不需要 Vercel 账号。
+- 打开 <https://lulu3103.github.io/fushi/> 能进入登录页（或未登录时客户端跳转到 `/fushi/login/`）；HTML 中的 CSS/JS 资源路径以 `/fushi/_next/` 开头且返回 200；刷新深层页面（如 `/fushi/textbook/notes/`）仍正常。
+- 用 Supabase 个人账号登录成功；未登录访问 `/fushi/dashboard/` 时虽然静态 HTML 可能先返回 200，但页面不显示受保护内容，并由 `AuthGate` 跳到 `/fushi/login/`；登录后回到 dashboard。
+- 抽查侧栏 11 项与 active、首页今日任务、教材精读/搜索/高亮/章节笔记/闪卡、PDF 参考签名链接、文献打卡、口语（仅使用你自己允许 CORS 的真实服务商）、表达积累、面试刷题/错题本、模拟 3 轮追问与复盘。
+- 设置页可以保存 AI 配置到当前浏览器的 `localStorage`；备份可导出并预览（不要随意对真实数据执行覆盖恢复）；PDF 与历史文献恢复分别确认 `0005` / `0006` 已应用。
+- 如页面 404、资源路径缺少 `/fushi`、登录后跳错前缀，先核对 workflow 的 `NEXT_PUBLIC_BASE_PATH` 与 Pages Source；如 AI 报网络/CORS 错误，是服务商不允许从 `https://lulu3103.github.io` 直连，不是本站 API 故障（本版没有 API）。
 
 ## 已知边界
 
@@ -368,7 +319,9 @@ curl -I http://127.0.0.1:3000/login
 - 文献模块仅记录日期、题目、文献 ID（及补卡备注）；不保存原文/译文，不做 AI 翻译、翻译评分或 PDF 自动解析。
 - 不提供站内 PDF 上传、解析或全文检索；插图不进入知识卡正文，表格与公式按整理结果展示，需回看章 PDF 的原书页面辅助学习。
 - 面试题支持 JSON 批量导入并在导入前预览；口语题库目前没有站内批量导入界面，更新口语题请修改 `content/speaking-questions.json` 后执行 `npm run db:seed`。`db:seed` 只做 upsert：从 JSON 中删题不会自动删除数据库中旧的同 id 记录。
-- 仓库内自动化测试目前只有单元测试；2026-12-26 的真实 Supabase 与浏览器验收记录见 [docs/QA-RESULT.md](docs/QA-RESULT.md)，真实外部 AI 服务与阿里云部署尚未验证。
-- 学习数据备份只包含当前账号的 11 张业务表，不含 API Key、cookie、登录凭据与共享教材/题库；恢复是覆盖式、非原子的“快照 + 补偿回滚”，跨标签页并发写入不受保护；历史文献打卡的恢复依赖 `202612260004` 迁移（详见“系统设置”中的“数据备份与恢复”）。
-- 站内保存的 AI Key 与 Base URL/模型配置只属于当前浏览器的 30 天 cookie：清除浏览器数据、更换浏览器或服务端 `SUPABASE_SERVICE_ROLE_KEY` 变更后需重新填写；如配置了服务端 `AI_API_KEY`（兼容 `DEEPSEEK_API_KEY`），环境变量始终优先。
+- **纯静态架构的边界**：没有 API 路由、服务端会话、服务端 AI 代理或服务端备份；登录守卫是浏览器端 UI 层，安全由 Supabase RLS 保证；页面 HTML/JS 是公开静态资源。
+- **AI 边界**：Key 以明文存在当前浏览器的 `localStorage`，仅适合个人设备；只填可信 Base URL；清除浏览器数据/换浏览器即丢失配置；备份不含 AI 配置；浏览器直连依赖服务商的 CORS，部分服务商可能不支持；真实外部 AI 尚未验证，已验证的只有本地 CORS mock 与单元测试。旧的 `AI_MOCK_RESPONSES` 演示模式不是静态站点运行时配置。
+- **部署边界**：静态版尚未推送/部署；GitHub Pages 实际部署、真实 HTTPS 子路径下的完整流程尚未验证；basePath 仅通过本地挂载 `/fushi` 的 19 项 HTTP 检查与 9 项登录/导航冒烟验证。仅系统 Chrome headless 经过 E2E，其他浏览器与移动端未测。
+- **备份边界**：只包含当前账号的 11 张业务表，不含 AI 配置/Key、登录凭据与共享教材/题库；恢复是覆盖式、非跨表原子的“快照 + 补偿回滚”，跨标签页并发写入不受保护；历史文献恢复依赖 `0006`，PDF 依赖 `0005`，`flashcard_reviews` 删除依赖 `0004`。
+- **历史遗留**：`src/lib/supabase/server.ts`、`src/lib/ai-key*.ts`、`src/lib/backup-server.ts` 等旧服务端 helper 及其测试仍存在，但不参与静态构建；`.env.example` 不再列出 AI 服务端变量，旧的 AI/服务端 cookie 配置方式不再有效。
 - 教材与拆分 PDF 仅供个人学习使用，受版权保护；不要公开传播、再分发，或上传到公开仓库、公开网盘与公开的 Storage bucket。
