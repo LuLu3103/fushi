@@ -7,8 +7,8 @@
 - 项目已改为**纯静态导出**（GitHub Pages 版）：`next.config.ts` 使用 `output: "export"`，`npm run build` 生成 `out/`，`npm start` 运行零依赖的本地静态预览脚本 `scripts/serve-static.mjs`。仓库里已经没有 API 路由、中间件或服务端会话认证；数据访问由浏览器中的 Supabase 用户 JWT + RLS 完成。
 - **已推送到 GitHub `main`，并通过 GitHub Actions 成功部署到 GitHub Pages**：线上地址为 <https://lulu3103.github.io/fushi/>（2026-12-27 首次上线，commit `b4809c6`，workflow run [52064048910](https://github.com/LuLu3103/fushi/actions/runs/52064048910) 的 `build` 与 `deploy` 均成功）。仓库 Pages 已启用（Source: GitHub Actions），Repository Variables `NEXT_PUBLIC_SUPABASE_URL`、`NEXT_PUBLIC_SUPABASE_ANON_KEY` 已配置，仓库 Homepage 已设为线上地址。首页与登录页 HTTP 200、HTML 标题正常；首页与登录页引用的 12 个不重复 `_next` 静态资源（10 个 JS + 2 个 CSS）均 200，路径以 `/fushi/_next/` 开头。部署步骤、验证记录与后续更新说明见 [docs/STATIC-DEPLOY.md](docs/STATIC-DEPLOY.md)。
 - 用户已在 Supabase 项目执行 `0001`–`0008` 全部迁移。最新一轮迭代验收（2026-12-27，章节思维导图 / 文献打卡同伴排行 / 口语计时 / 模拟面试终止与删除 / AI 模型检测 / 备份 12 表）见 [docs/QA-RESULT.md](docs/QA-RESULT.md)：E2E A–G 全部通过（真实 Supabase + 系统 Chrome headless）；`npm test` **17 个测试文件 / 263 项**通过；类型检查与静态构建通过（最新 `out/` 146 个文件，Next.js 报告生成 21/21 个静态页面）。此前同日的静态版基线为 76/76 基础流程与 166/166 本地 CORS mock AI / 模拟面试检查（当时为 14 个测试文件 / 202 项）。
-- **真实外部 AI 服务商尚未验证**：只验证了本地 OpenAI 兼容 CORS mock；本轮“检测可用模型”也只用本地 mock 的 `/v1/models` 验证了成功、去重排序与 404 分支。真实 Key、真实模型质量、模型列表接口以及各服务商的浏览器 CORS 行为仍需用户用自己的账号确认。GitHub Pages 已上线，但线上只完成了公开首页、登录页与关键静态资源的 HTTP 冒烟（首次上线）；本轮新功能截至本文档更新只完成了本地静态验收，尚待推送部署后在线上复测。
-- **本轮与 GitHub Pages**：本轮功能已合入本地 `main`（功能/验收基线提交 `8ac2b63`），截至本文档更新远程 `main` 可能尚未包含本轮提交。向 `main` 推送后，`.github/workflows/deploy.yml` 会自动构建并部署到 <https://lulu3103.github.io/fushi/>；部署后请按 [docs/QA-RESULT.md](docs/QA-RESULT.md) 的 A–G 项补做线上复测。本轮没有新增或修改 workflow。
+- **真实外部 AI 服务商尚未验证**：只验证了本地 OpenAI 兼容 CORS mock；本轮“检测可用模型”也只用本地 mock 的 `/v1/models` 验证了成功、去重排序与 404 分支。真实 Key、真实模型质量、模型列表接口以及各服务商的浏览器 CORS 行为仍需用户用自己的账号确认。GitHub Pages 已上线；本轮新功能已随 commit `83b1cf0` 部署（run `52094051259` 成功），线上已核对 `/textbook/`、`/literature/`、`/speaking/`、`/settings/`、`/interview/mock/session/` 返回 200，且新功能 JS 资源（思维导图、打卡同伴、结束并记录、检测可用模型、终止模拟）已出现在线上；线上登录后的完整业务流程尚未逐项人工复测，本地静态验收 A–G 全部通过。
+- **本轮与 GitHub Pages**：本轮功能已写入 `main`（commit `83b1cf0`，`feat: 新增思维导图、打卡排行、口语计时、模拟控制与模型检测`），`.github/workflows/deploy.yml` 已自动构建并部署成功，workflow run [52094051259](https://github.com/LuLu3103/fushi/actions/runs/52094051259) 的 `build` 与 `deploy` 均成功；线上 <https://lulu3103.github.io/fushi/> 的页面与新功能 JS 资源已核对。本轮没有新增或修改 workflow。
 - 2026-12-26 的服务端版验收记录只属于历史架构，不代表当前静态版；当前单元测试为 17 个文件 / 263 项（同日早些时候的静态版基线为 14 个文件 / 202 项，属旧版记录）。人工验收请以本文档当前章节和 [docs/QA-RESULT.md](docs/QA-RESULT.md) 为准；[docs/ACCEPTANCE.md](docs/ACCEPTANCE.md) 主体是历史清单，已在顶部与若干过时条目加注。
 
 ## 功能总览
@@ -291,10 +291,10 @@ npm start   # 另开终端访问 http://localhost:3000
   - `npx tsc --noEmit` 退出 0；`npm test` **17 个测试文件 / 263 项全部通过**；`npm run build` 成功（Next.js 报告 `Generating static pages 21/21`）；最新 `out/` 共 146 个文件，含 17 个 `index.html`、`404.html`、`.nojekyll`，无 `out/api`。
   - 本轮 E2E A–G 全部通过（真实 Supabase + 系统 Chrome headless）：账号与隔离；思维导图（知识卡/导图切换、折叠、章节联动、390px 无横向溢出）；文献排行榜（RPC 字段白名单、跨账号隐私、今日 X/Y、昵称修改）；口语计时（记录/终止/删除/刷新后保留）；模拟面试终止与删除（历史、复盘、级联）；AI 模型检测（本地 mock 成功与 404、点击填入、不自动保存）；备份 12 表（含 `speaking_timed_sessions`）导出与覆盖恢复。
   - **未使用真实外部 AI Key**；模型检测只验证本地 mock 的 `GET /v1/models`。本轮未改业务源码，QA 脚本自身的选择器与列映射问题不计产品缺陷。
-- **2026-12-27 GitHub Pages 首次部署**：已推送到 `main` 并通过 GitHub Actions 上线（run 52064048910 success，commit `b4809c6`）；线上首页与登录页 200、HTML 标题正常，12 个关键静态资源 200。详见 [docs/QA-RESULT.md](docs/QA-RESULT.md) 末尾。本轮新功能不包含在该次部署中；推送后需按 A–G 项做线上复测。
+- **2026-12-27 GitHub Pages 首次部署**：已推送到 `main` 并通过 GitHub Actions 上线（run 52064048910 success，commit `b4809c6`）；线上首页与登录页 200、HTML 标题正常，12 个关键静态资源 200。详见 [docs/QA-RESULT.md](docs/QA-RESULT.md) 末尾。本轮新功能随后续 commit `83b1cf0` / run `52094051259` 部署上线，该次首次上线结果保留为历史记录。
 - **此前的静态版基线（2026-12-27 早些时候，旧版记录）**：`npm test` 当时为 **14 个测试文件 / 202 项**；`out/` 含 17 个 `index.html`、143 个文件；基础流程 E2E **76/76** 通过（登录守卫与回跳、侧栏 11 项 active、搜索、正文高亮、章节笔记、文献打卡、0005 PDF 签名链接、备份、0006 历史文献 RPC）；浏览器直连本地 CORS mock 的 AI / 模拟面试 E2E **166/166** 通过（13 次 POST + 13 次 OPTIONS 全部 200）；`/fushi` 构建通过并在本地临时挂载下完成 19 项 HTTP 检查与 9 项登录/导航冒烟。以上数字仅代表当次旧版验收。
 - **历史上服务端版的验收**（2026-12-26 数据层、浏览器 E2E、服务端 mock AI 等）记录在同一文档的前半部分，只作为旧架构的历史记录，不代表当前静态版，也不能当作真实外部 AI 联调结果。
-- **未验证 / 限制**：真实外部 AI 服务商（含 `/models` 模型检测）、多浏览器/移动端、线上（真实 HTTPS 子路径）登录后的完整业务流程与 basePath 下的完整口语/模拟面试流程尚未验证；线上只做了公开页面与静态资源的 HTTP 冒烟（首页/登录页 200、标题正常、12 个关键静态资源 200）；本轮新功能只在本地根路径静态预览复测，线上部署后的新功能尚未复测。验收使用系统 Chrome headless，390×844 为视口模拟而非真机。
+- **未验证 / 限制**：真实外部 AI 服务商（含 `/models` 模型检测）、多浏览器/移动端、线上（真实 HTTPS 子路径）登录后的完整业务流程与 basePath 下的完整口语/模拟面试流程尚未验证；线上首次上线及本轮部署已做公开页面/静态资源 HTTP 冒烟并核对本轮新功能 JS 资源标签，但未在线上逐项走完登录后的 A–G 流程；A–G 功能验收在本地根路径静态预览（同一构建）完成。验收使用系统 Chrome headless，390×844 为视口模拟而非真机。
 - 人工复验可参考本文档与 [docs/QA-RESULT.md](docs/QA-RESULT.md)；[docs/ACCEPTANCE.md](docs/ACCEPTANCE.md) 主体仍是服务端版历史清单，顶部已加醒目说明并标注明显过时的条目，静态版请勿直接按旧 API/服务端 cookie 步骤验收。
 - 复核参考题目内容时，请看 [docs/CONTENT-REVIEW.md](docs/CONTENT-REVIEW.md)；它记录了初始题库尚未经过导师/执业医师审阅。本轮 21 章思维导图由教材派生内容总结生成，也请对照教材/原书并请导师复核。
 
@@ -302,7 +302,7 @@ npm start   # 另开终端访问 http://localhost:3000
 
 > **状态：已上线（2026-12-27）。** 静态版已推送到 [LuLu3103/fushi](https://github.com/LuLu3103/fushi) 的 `main`（首次上线 commit `b4809c6`），并通过 GitHub Actions 成功部署到 GitHub Pages：<https://lulu3103.github.io/fushi/>。首次部署 [workflow run 52064048910](https://github.com/LuLu3103/fushi/actions/runs/52064048910) 结论为 `success`（`build`、`deploy` 两个 job 均成功）；Pages 已启用（Source: **GitHub Actions**），Repository Variables `NEXT_PUBLIC_SUPABASE_URL`、`NEXT_PUBLIC_SUPABASE_ANON_KEY` 已配置，仓库主页（Homepage）已设为线上地址。完整记录、上线后检查表与后续更新/回滚说明见 [docs/STATIC-DEPLOY.md](docs/STATIC-DEPLOY.md)。
 
-> **本轮版本说明（截至本文档更新）**：以上首次上线对应静态版 `b4809c6`。本轮新功能与文档已合入本地 `main`（功能/验收基线 `8ac2b63`），远程 `main` 可能尚未包含；向 `main` 推送后，同一 workflow 会自动重新构建部署。部署后请用 [docs/QA-RESULT.md](docs/QA-RESULT.md) 的 A–G 项核对线上版本、导航与数据读写。
+> **本轮版本说明**：首次上线对应静态版 `b4809c6`（run `52064048910`）。本轮新功能与文档已部署，commit `83b1cf0`（`feat: 新增思维导图、打卡排行、口语计时、模拟控制与模型检测`），workflow run [52094051259](https://github.com/LuLu3103/fushi/actions/runs/52094051259) 的 `build` 与 `deploy` 均成功；线上首页、登录页与新功能页面均返回 200，新功能 JS 资源标签已核对。线上登录后的 A–G 完整业务流程仍建议按 [docs/QA-RESULT.md](docs/QA-RESULT.md) 复核。
 
 仓库中的 `.github/workflows/deploy.yml`：
 

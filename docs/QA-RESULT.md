@@ -360,3 +360,9 @@
 - basePath `/fushi` 本轮未重测；当前 3000 为根路径静态导出预览。
 - 备份恢复场景中只有 `speaking_timed_sessions` 非空（1 行），其余 11 张表的非空数据恢复、文献打卡 RPC 整表恢复本轮未重新覆盖；导出的备份表集合与恢复后的 12 表计数已核对。
 - 排行榜验证了 A/B 与真实账号共 3 个账号；跨用户隐私仅验证 B 的标题/ID/邮箱及 A 的邮箱/标题不出现在 UI/RPC。A 的思维导图验收未新建既有高亮/笔记，仅验证卡片 DOM 未被卸载及切换后可见可用。
+
+## 2026-12-27 本轮新功能 GitHub Pages 上线记录
+
+- 本轮功能与文档已部署：commit `83b1cf0`（`feat: 新增思维导图、打卡排行、口语计时、模拟控制与模型检测`），workflow run [52094051259](https://github.com/LuLu3103/fushi/actions/runs/52094051259)，`build` 与 `deploy` 两个 job 均 success。
+- 线上地址：https://lulu3103.github.io/fushi/ 。部署后核对 `/fushi/`、`/fushi/login/`、`/fushi/textbook/`、`/fushi/settings/` 返回 200；`/fushi/textbook/`、`/fushi/literature/`、`/fushi/speaking/`、`/fushi/settings/`、`/fushi/interview/mock/session/` 的 `_next` JS 资源分别包含新功能标签（思维导图、打卡同伴、结束并记录、检测可用模型、终止模拟）。
+- 本地根路径静态预览的 A–G 验收仍是本轮真实 Supabase 数据流程的依据；线上仅做了公开页面、静态资源与新功能脚本标签检查，未在线上逐项登录复测。真实外部 AI 仍未验证。

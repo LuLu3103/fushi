@@ -8,7 +8,7 @@
 > - 首次部署工作流：[Deploy to GitHub Pages #52064048910](https://github.com/LuLu3103/fushi/actions/runs/52064048910)，结论 **success**（`build`、`deploy` 两个 job 均成功）
 > - 部署配置：Pages Source 为 **GitHub Actions**；Repository Variables `NEXT_PUBLIC_SUPABASE_URL`、`NEXT_PUBLIC_SUPABASE_ANON_KEY` 已配置
 > - 部署工作流：`.github/workflows/deploy.yml`
-> - 本轮更新（截至本文档更新）：思维导图、文献排行榜、口语计时、模拟面试终止/删除、AI 模型检测与备份 12 表已合入本地 `main`（功能/验收基线 `8ac2b63`），远程 `main` 可能尚未包含；推送 `main` 后由同一 workflow 自动部署，部署后需按第 7 节补测本轮功能。本轮自动化状态为 `npm test` 17 个文件 / 263 项通过、本地 E2E A–G 通过（详见 [QA-RESULT.md](QA-RESULT.md)）。
+> - 本轮更新（已部署）：思维导图、文献排行榜、口语计时、模拟面试终止/删除、AI 模型检测与备份 12 表已写入 `main`（commit `83b1cf0`），并由同一 workflow 自动部署成功：[workflow run 52094051259](https://github.com/LuLu3103/fushi/actions/runs/52094051259)（`build`、`deploy` 均成功）。线上页面与新功能静态资源已核对，登录后的 A–G 流程按第 7 节复核。本轮自动化状态为 `npm test` 17 个文件 / 263 项通过、本地 E2E A–G 通过（详见 [QA-RESULT.md](QA-RESULT.md)）。
 > - 相关说明：[README](../README.md)、[QA-RESULT.md](QA-RESULT.md)
 
 ## 1. 这套静态版是什么
