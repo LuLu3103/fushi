@@ -206,3 +206,62 @@
 - QA 用户已用 `admin.deleteUser` 删除，admin `getUserById` 不再返回该用户；按 user id 查询 11 张用户表行数全部为 0（`chapter_notes、flashcards、flashcard_reviews、textbook_highlights、literature_records、speaking_attempts、expressions、interview_questions、interview_progress、mock_sessions、mock_session_questions`）。`_qa_tmp`（playwright-core、脚本、备份、截图、日志）已删除；保留 `out/`、`node_modules/`、`教材/derived`、`.env.local`、`.next/`。3000 端口静态服务保留运行，最终 PID 39172（`GET /login`、`GET /textbook/notes/` 均 200）。
 - 本地提交 `test: 验收静态站点基础流程`（仅本轮文件，未 push、未部署）；提交后 `git status --short` 为空。
 - 限制：本轮未验收浏览器直连 AI 服务与 mock 面试（下一轮进行）；未构建/验收带 `NEXT_PUBLIC_BASE_PATH` 的子路径部署；未走备份恢复失败回滚分支；仅系统 Chrome headless 单浏览器。
+
+## 2026-12-27 静态导出验收（AI 浏览器直连与模拟面试）
+
+日期：2026-12-27（Asia/Shanghai）。范围：静态导出站点（`output: "export"`、`trailingSlash: true`）的浏览器直连 OpenAI 兼容 AI、口语、3 题模拟面试（9 轮追问 + 复盘）、AI 未配置提示，以及 `NEXT_PUBLIC_BASE_PATH=/fushi` 的子路径构建与挂载。基线提交 `d034f34`；云端 Supabase 已应用 0001–0006。QA 用户 `staticqaai-1798347638588@example.org`（`email_confirm:true`，service role admin API 创建，经 `/login/` 真实表单登录）。**未使用真实外部 AI Key**：临时本地 mock（`http://127.0.0.1:3221`，验收后已停）作为 OpenAI 兼容服务商，fake key 仅形如 `sk-qa-static-…`，未写入文档、日志或提交；脚本通过 `node --env-file=.env.local` 读入 env，未打印或保存密钥。未 push、未部署，未改业务源码/测试/README。
+
+### 静态预览与本地 mock
+
+- 3000 端口确认仍为 `scripts/serve-static.mjs`（PID 39172），`GET /login/` 200，HTML 资源为 `/_next/…`、不含 `/fushi`；未重启。`out/` 恢复后 143 个文件，安全扫描读 82 个文本文件（2,381,329 字节），无 `out/api`。
+- 本地 mock 只监听 `127.0.0.1:3221`：接受 `OPTIONS` 与 `POST /v1/chat/completions`，带 `Access-Control-Allow-Origin: http://127.0.0.1:3000`、`Access-Control-Allow-Headers: authorization,content-type`、`Access-Control-Allow-Methods: POST,OPTIONS`、`Vary: Origin`；返回 OpenAI 兼容 JSON（`choices[0].message.content` 为 JSON 字符串）。按提示词识别口语/面试及 `stage`：非末轮返回 `next_followup`（`closing:null`、`improvement_points:[]`），末轮（`followup_round_3`）返回 `closing` + 3 条改进点（`next_followup:null`）；逐请求记录 method、Origin、Authorization 是否匹配 fake key、model、kind/stage，不记录 key 原文。
+- 浏览器：系统 Chrome（headless，`playwright-core` 临时安装于 `_qa_tmp`，未改 `package.json`/lock），视口 1440×1000。E2E 共 **166 项检查全部通过**。
+
+### 设置页：AI 配置仅在 localStorage
+
+- 新浏览器上下文无旧配置；默认预设 DeepSeek 填入 `https://api.deepseek.com` / `deepseek-chat`；切到 OpenAI 后填入 `https://api.openai.com/v1` / `gpt-4o-mini`；再选自定义并填 Base URL `http://127.0.0.1:3221/v1`、模型 `qa-static-model` 与 fake key，保存提示“AI 服务配置已保存到当前浏览器（localStorage）”。
+- 检查 `localStorage`：仅写入键 `fushi_ai_config_v1`，内容 `{baseUrl:"http://127.0.0.1:3221/v1", model:"qa-static-model", apiKey:<fake key>, provider:"custom"}`；无 service role key，也无其它 key。cookie 仅有 Supabase 认证 cookie（`sb-…-auth-token`），无 AI 配置 cookie；保存后 `#ai-api-key` 为空且 `type=password`，placeholder 为“留空保持不变，或输入新的 API Key”，`innerText`/`innerHTML` 均不含 fake key 明文；状态显示“当前浏览器已配置”、`data-source=localStorage`、mock Base URL 与模型；保存阶段无 `/api/` 请求。
+- 刷新后配置、状态与 Base URL/模型保持，key 仍不回显，仍无 `/api/` 请求（设置/口语/模拟面试全程 **0 个 `/api/` 请求**，包括无 `/api/settings/ai-key`）。口语成功时浏览器已向 mock 发出 1 次 POST，设置阶段为 0 次。
+
+### 口语：真实 mock 反馈 + 写入记录
+
+- `/speaking/` 选中首题 “Please introduce yourself briefly.”，提交 205 字符英文回答。结果标题为“反馈与参考范文”，页面无“演示反馈”；显示内容完整性 4/5、连贯性 4/5、mock 评语（`【本地mock·口语评审#…】`）、亮点、2 条建议及固定参考范文；回答保留且输入框只读；页头“已练习 1 次”。
+- 浏览器直连 mock 证据：恰好 **1 次** `POST /v1/chat/completions`，`Authorization: Bearer sk-qa-static-…`（与 fake key 完全一致）、`model=qa-static-model`、`response_format={"type":"json_object"}`、Origin `http://127.0.0.1:3000`；mock 返回 200 并被解析渲染。
+- DB：`speaking_attempts` 新增 **1 行**，`answer_text` 与提交一致，`feedback` 的评语/亮点/两条建议为 mock 返回（`content_score=4, coherence_score=4`），`question_id` 非空。
+
+### 未配置 AI 的提示与数据保留
+
+- 清除 localStorage 的 AI 配置后，在口语页选另一题提交：出现“AI 服务未配置：请先到‘设置’页填写 API Key、Base URL 与模型，并保存到当前浏览器后再试。”；回答保留在输入框；mock 请求仍为 1 次，`speaking_attempts` 仍为 1 行。
+- 同一未配置状态下进入 `/interview/mock/` 选择 3 题开始：考场顶部提示“当前浏览器还没有配置 AI 服务”；第 1 题点“开始作答”、填写主答后提交，错误区显示“AI 服务未配置…前往设置”并有“前往设置”链接；主答仍保留在输入框；mock 面试调用 0 次；DB 场次为 `in_progress/position=0/question_count=3`，第 1 题 `phase=main_answering` 且无 `main_answer`，其余两题 `pending`。把测试配置写回 localStorage 并触发 focus 后提示消失，重新点击“提交回答”成功继续（无需重建场次）。
+
+### 模拟面试：3 题完整流程与复盘
+
+- `/interview/mock/` 选择题数 3（默认温和追问）并开始，进入 `/interview/mock/session/?id=fa98ba5f-7984-48cb-835e-3d4c84512105`（UUID）。3 道随机题（肝癌/宫颈癌/淋巴瘤病例）均完成“主答 → 第 1/2/3 轮追问”：每轮“开始回答追问”→ 填写 → “提交回答”，第 3 轮后显示“本题收束”、mock closing 与 3 条改进点，每题 3 张已答追问卡片 + 4 个反馈气泡；逐题“进入下一题”，末题“完成本场，查看复盘”跳到 `/interview/mock/session/review/?id=fa98ba5f-…`。
+- 复盘页：**3** 张题卡、**9** 轮追问（全部“已回答”）、**12** 个反馈气泡（3 主答 + 9 追问）、**12** 个“我的回答”区块、**3** 个整题收束、**9** 条改进点；汇总“完成追问 9 / 共 9 轮”，模式“温和追问 · 3 题”；3 条主答与 9 条追问回答原文均与提交一致，追问提示为 mock 的 `【本地mock·追问#1..3】`。刷新考场（第 1 题完成后、进入第 2 题后）与刷新复盘页后题数/轮数/反馈/改进点及 URL 中的 id 均保持不变。
+- 浏览器直连 mock：面试 **12 次** POST（`main_answer` ×3、`followup_round_1/2/3` 各 ×3；`isFinal=true` ×3），每次均带正确 Bearer fake key、`model=qa-static-model`、Origin `http://127.0.0.1:3000`；主答请求 `temperature=0.45, max_tokens=1300`。解析验证：非末轮 `next_followup`、末轮 `closing + improvement_points` 均通过（页面与 DB 双向确认）。
+- DB：`mock_sessions` 1 行 `status=completed, question_count=3, current_position=3, total_seconds` 有值；`mock_session_questions` 3 行全部 `phase=completed`，每题 `main_answer/main_feedback`、3 条 `followups`（answer + feedback + prompt）、`closing_feedback`、3 条 `improvement_points` 均与提交/mock 一致。
+- 全程 `console error=0`、`pageerror=0`；非 Supabase 的 4xx/5xx=0；14 个 `net::ERR_ABORTED` 为页面导航取消的 Supabase 请求（已过滤）；外部请求仅 `https://repzjotgthuqvdltowqp.supabase.co`。
+
+### mock 请求汇总（服务端记录）
+
+- 共 **26** 条：**13 次 POST + 13 次 OPTIONS**。POST 组成：口语 1 + 模拟面试 12（主答 3、每轮追问各 3、末轮 3）；全部 200，`allAuthMatched=true`、`allModelMatched=true`、所有 POST 的 Origin 均为 `http://127.0.0.1:3000`；13 次 OPTIONS 的 `Access-Control-Request-Method=POST`、请求头 `authorization,content-type`、Origin 为 3000，均返回 CORS 放行头。浏览器发出的 13 次 POST 与 mock 服务端 13 次记录一一对应。fake key 未输出全文。
+
+### basePath `/fushi` 构建与子路径挂载
+
+- 先把根构建 `out/`（143 文件）复制到 `_qa_tmp/out-root`；再在进程环境设置 `NEXT_PUBLIC_BASE_PATH=/fushi` 执行 `npm run build`：exit 0（Next.js 15.5.31；`out/` 143 文件）。`out/index.html` 资源 URL 全部为 `/fushi/_next/…`（根路径 `/_next/` 为 false）。
+- 用 `_qa_tmp/basepath-server.mjs` 在 3001 端口把 `/fushi/*` 映射到 `out/*`（模拟 GitHub Pages 项目子路径）。HTTP 检查 19 项全过：`/fushi/`、`/fushi/login/`、`/fushi/dashboard/`、`/fushi/settings/`、`/fushi/speaking/`、`/fushi/interview/mock/` 均 200；`/fushi` → 302 `/fushi/`；`/fushi/login/` 的 11 个 `_next` 资源（9 JS + 2 CSS）全部以 `/fushi/` 开头且 200；`index.html` 资源全部带 `/fushi/`；`/fushi/login/index.txt` 200 text/plain 且引用 `/fushi/_next/`；不带前缀的 `/login/`、`/`、`/login/index.txt` 与未知路径在 3001 均为 404。
+- Playwright 冒烟 9 项全过：真实登录 `http://127.0.0.1:3001/fushi/login/` 后落到 `/fushi/dashboard/` 并加载“今日任务”；17 个站内链接全部带 `/fushi/` 前缀；11 JS + 2 CSS 资源 200；点击侧栏“口语练习”客户端导航到 `/fushi/speaking/` 并加载题目；全程无非 `/fushi` 前缀请求、无非 Supabase 4xx/5xx、console error/pageerror 0。
+- 测试后停 3001，把 `_qa_tmp/out-root` 复制回 `out/`（143 文件）；3000 `/login/` 200、HTML 根资源 `/_next/` 且不含 `/fushi`、首个 CSS 资源 200；`out/index.html` 构建标记为空；3000 仍由 PID 39172 提供。子路径下未重跑完整口语/模拟面试（仅登录/dashboard/侧栏导航 + 资源 + RSC）；未实际部署到 GitHub Pages。
+
+### 安全扫描（不打印值）
+
+- 对恢复后的 `out/`（143 文件，82 个文本文件）扫描：service role key 值出现 **0**；`sb_secret_` 字符串出现 1 处，位于 `_next/static/chunks/652-ede7e5b37f9c530e.js`，上下文为依赖 `@supabase/supabase-js` 的 `startsWith("sb_secret_")` 前缀判断（仅库代码字面量，后面无 token）；形如 `sb_secret_<token>` 的疑似密钥 **0**；`SUPABASE_SERVICE_ROLE_KEY` 名称与 `service_role` 字面量均为 0；无 `out/api`；`NEXT_PUBLIC_SUPABASE_URL` 与 `NEXT_PUBLIC_SUPABASE_ANON_KEY` 各出现在 10 个文件中。其它非 `NEXT_PUBLIC_` env 值命中仅为公开默认值/桶名（`DEEPSEEK_BASE_URL`、`DEEPSEEK_MODEL` 各 2 个文件，`SUPABASE_TEXTBOOK_BUCKET` 1 个文件，均与源码公开默认值/桶名相同）。
+- 浏览器侧：localStorage 仅 `fushi_ai_config_v1`（含 fake key）；cookie 仅 Supabase 认证 cookie；均不含 service role key；未出现真实外部 AI key。测试结束已清除本浏览器 AI 配置。
+
+### 测试、构建、修复与清理
+
+- `npx tsc --noEmit`：两次均 exit 0（无输出）。`npm test`：两次均 **14 个测试文件 / 202 项全部通过**。`NEXT_PUBLIC_BASE_PATH=/fushi npm run build`：exit 0。根构建 `out/` 未重跑，恢复自验收前拷贝。
+- **本轮未发现产品 bug，未改业务源码/测试**；E2E 的失败均为 QA 脚本自身问题（“已练习 1 次”的 innerText 换行、把 `mock-feedback-bubble` 误写成 `.mock-main-feedback`、basePath dashboard 文本只取了前 200 字符），修正脚本后全部通过，不计产品缺陷。
+- 清理：`admin.deleteUser` 删除 QA 用户（`deleteUser` 无错；`getUserById` 返回 “User not found”）。删除前该用户 `speaking_attempts=1、mock_sessions=1、mock_session_questions=3`，其余 8 张表 0；删除后 11 张用户级表按 `user_id`/`owner_id` 计数全部为 **0**。已停 mock 3221 与 basePath 3001、无 headless Chrome 残留，删除 `_qa_tmp`（含 playwright-core、脚本、日志、截图、out-root 备份）；保留 3000 静态预览（PID 39172，`/login/` 200）、`out/`、`node_modules/`、`教材/derived`、`.env.local`、`.next/`。
+- 本地提交 `test: 验收静态 AI 与模拟面试`（仅 `docs/QA-RESULT.md`，未 push、未部署）；提交后 `git status --short` 为空。
+- 未验证/限制：真实外部 AI 服务商未调用（此前仅无 key 的 curl OPTIONS 预检显示 DeepSeek/DashScope/Moonshot/SiliconFlow/OpenRouter 有可放行 CORS 头；真实浏览器跨域 POST、Key 有效性、限流/超时/错误分支未验证；OpenAI 未给 ACAO、智谱未确认）；仅系统 Chrome headless，其他浏览器/移动端未测；basePath 仅登录/dashboard/侧栏导航与资源，未在子路径重跑完整口语/模拟面试；GitHub Pages 实际部署未验证。
