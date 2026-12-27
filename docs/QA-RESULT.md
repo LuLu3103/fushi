@@ -265,3 +265,10 @@
 - 清理：`admin.deleteUser` 删除 QA 用户（`deleteUser` 无错；`getUserById` 返回 “User not found”）。删除前该用户 `speaking_attempts=1、mock_sessions=1、mock_session_questions=3`，其余 8 张表 0；删除后 11 张用户级表按 `user_id`/`owner_id` 计数全部为 **0**。已停 mock 3221 与 basePath 3001、无 headless Chrome 残留，删除 `_qa_tmp`（含 playwright-core、脚本、日志、截图、out-root 备份）；保留 3000 静态预览（PID 39172，`/login/` 200）、`out/`、`node_modules/`、`教材/derived`、`.env.local`、`.next/`。
 - 本地提交 `test: 验收静态 AI 与模拟面试`（仅 `docs/QA-RESULT.md`，未 push、未部署）；提交后 `git status --short` 为空。
 - 未验证/限制：真实外部 AI 服务商未调用（此前仅无 key 的 curl OPTIONS 预检显示 DeepSeek/DashScope/Moonshot/SiliconFlow/OpenRouter 有可放行 CORS 头；真实浏览器跨域 POST、Key 有效性、限流/超时/错误分支未验证；OpenAI 未给 ACAO、智谱未确认）；仅系统 Chrome headless，其他浏览器/移动端未测；basePath 仅登录/dashboard/侧栏导航与资源，未在子路径重跑完整口语/模拟面试；GitHub Pages 实际部署未验证。
+
+## 2026-12-27 GitHub Pages 首次部署
+
+- GitHub Actions run [52064048910](https://github.com/LuLu3103/fushi/actions/runs/52064048910)（`push`，`main` 提交 `b4809c6`）结论 **success**：`build` 与 `deploy` 两个 job 均成功，部署地址为 <https://lulu3103.github.io/fushi/>。
+- 线上验证：首页 `https://lulu3103.github.io/fushi/` 与登录页 `https://lulu3103.github.io/fushi/login/` 均返回 HTTP **200**；HTML 标题分别为“复试备考系统”和“登录 · 复试备考系统”。
+- 静态资源：首页与登录页引用的 **12 个不重复关键静态资源**（10 个 JS + 2 个 CSS）全部返回 HTTP 200，URL 均以 `/fushi/_next/` 开头。
+- 本节为首次部署后的状态更新，取代上文 2026-12-27 静态验收时点“未 push、未部署”和“GitHub Pages 实际部署未验证”的表述。本次仅验证公开静态页面与资源；真实外部 AI 服务商、线上登录后的完整业务流程与真实数据读写未在本轮重新验证。

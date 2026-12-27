@@ -5,9 +5,9 @@
 **当前状态（截至 2026-12-27 本文档更新时）**
 
 - 项目已改为**纯静态导出**（GitHub Pages 版）：`next.config.ts` 使用 `output: "export"`，`npm run build` 生成 `out/`，`npm start` 运行零依赖的本地静态预览脚本 `scripts/serve-static.mjs`。仓库里已经没有 API 路由、中间件或服务端会话认证；数据访问由浏览器中的 Supabase 用户 JWT + RLS 完成。
-- **静态版代码与文档目前只存在于本地 `main`，尚未 push，也尚未部署到 GitHub Pages。** GitHub 上现有的 `main` 仍是旧服务端版。等待用户确认后，才会推送到 <https://github.com/LuLu3103/fushi> 的 `main`，并由 `.github/workflows/deploy.yml` 发布。目标地址（预期地址，**尚未上线**）是 <https://lulu3103.github.io/fushi/>。
+- **已推送到 GitHub `main`，并通过 GitHub Actions 成功部署到 GitHub Pages**：线上地址为 <https://lulu3103.github.io/fushi/>（2026-12-27 首次上线，commit `b4809c6`，workflow run [52064048910](https://github.com/LuLu3103/fushi/actions/runs/52064048910) 的 `build` 与 `deploy` 均成功）。仓库 Pages 已启用（Source: GitHub Actions），Repository Variables `NEXT_PUBLIC_SUPABASE_URL`、`NEXT_PUBLIC_SUPABASE_ANON_KEY` 已配置，仓库 Homepage 已设为线上地址。首页与登录页 HTTP 200、HTML 标题正常；首页与登录页引用的 12 个不重复 `_next` 静态资源（10 个 JS + 2 个 CSS）均 200，路径以 `/fushi/_next/` 开头。部署步骤、验证记录与后续更新说明见 [docs/STATIC-DEPLOY.md](docs/STATIC-DEPLOY.md)。
 - 用户已在 Supabase 项目执行 `0001`–`0006` 全部迁移。静态版验收结果见 [docs/QA-RESULT.md](docs/QA-RESULT.md)：基础流程 76/76 检查通过；浏览器直连本地 CORS mock 的 AI / 模拟面试 166/166 检查通过；`npm test` 14 个测试文件 / 202 项通过；类型检查与静态构建通过。
-- **真实外部 AI 服务商尚未验证**：只验证了本地 OpenAI 兼容 CORS mock；真实 Key、真实模型质量以及各服务商的浏览器 CORS 行为仍需用户用自己的账号确认。GitHub Pages 的实际部署也尚未验证。
+- **真实外部 AI 服务商尚未验证**：只验证了本地 OpenAI 兼容 CORS mock；真实 Key、真实模型质量以及各服务商的浏览器 CORS 行为仍需用户用自己的账号确认。GitHub Pages 已上线，但线上只完成了公开首页、登录页与关键静态资源的 HTTP 冒烟；线上登录后的完整业务流程、真实数据读写与真实 AI 调用尚未逐项复测。
 - 2026-12-26 的服务端版验收记录只属于历史架构，不代表当前静态版，也不要与当前的 202 项单元测试混淆。人工验收请以本文档当前章节和 [docs/QA-RESULT.md](docs/QA-RESULT.md) 为准；[docs/ACCEPTANCE.md](docs/ACCEPTANCE.md) 主体是历史清单，已在顶部与若干过时条目加注。
 
 ## 功能总览
@@ -170,7 +170,7 @@ docs/                     QA-RESULT.md（最新验收）、ACCEPTANCE.md（人�
 
 ### 新环境 Auth 建议配置
 
-在 Supabase → Authentication → URL Configuration 中，把 Site URL 设为你的实际访问地址（本地开发为 `http://localhost:3000`，GitHub Pages 目标为 `https://lulu3103.github.io/fushi/`），并把对应地址与 `http://localhost:3000/**` 加入 Redirect URLs。邮箱密码登录本身不依赖邮件回跳，但建议保持这里与站点地址一致，避免后续确认/恢复邮件跳错。
+在 Supabase → Authentication → URL Configuration 中，把 Site URL 设为你的实际访问地址（本地开发为 `http://localhost:3000`，GitHub Pages 线上地址为 `https://lulu3103.github.io/fushi/`），并把对应地址与 `http://localhost:3000/**` 加入 Redirect URLs。邮箱密码登录本身不依赖邮件回跳，但建议保持这里与站点地址一致，避免后续确认/恢复邮件跳错。
 
 ## 数据库迁移（0001–0006）
 
@@ -275,37 +275,43 @@ npm start   # 另开终端访问 http://localhost:3000
   - `npx tsc --noEmit` 退出 0；`npm test` **14 个测试文件 / 202 项全部通过**；`npm run build` 退出 0；`out/` 含 17 个页面、`404.html`、`.nojekyll`，无 `out/api`。
   - 基础流程 E2E **76/76** 通过（浏览器端登录守卫与回跳、侧栏 11 项 active、搜索、正文高亮、章节笔记、文献打卡、0005 PDF 签名链接、浏览器备份导出/覆盖恢复、0006 历史文献 RPC 恢复）。
   - 浏览器直连本地 CORS mock 的 AI / 模拟面试 E2E **166/166** 通过（设置页只写 `localStorage`、口语反馈、未配置 AI 提示、3 题三轮追问与复盘）；mock 请求记录 13 次 POST + 13 次 OPTIONS 全部 200。**未使用真实外部 AI Key。**
-  - `NEXT_PUBLIC_BASE_PATH=/fushi` 构建通过；以本地临时挂载 `/fushi` 的方式验证了 19 项 HTTP 检查与 9 项登录/导航冒烟检查（未实际部署到 GitHub Pages）。安全扫描确认 `out/` 中无 service role key、无 `out/api`。
+  - `NEXT_PUBLIC_BASE_PATH=/fushi` 构建通过；部署前以本地临时挂载 `/fushi` 的方式验证了 19 项 HTTP 检查与 9 项登录/导航冒烟检查。安全扫描确认 `out/` 中无 service role key、无 `out/api`。
+  - **2026-12-27 GitHub Pages 首次部署**：已推送到 `main` 并通过 GitHub Actions 上线（run 52064048910 success，commit `b4809c6`）；线上首页与登录页 200、HTML 标题正常，12 个关键静态资源 200。详见 [docs/QA-RESULT.md](docs/QA-RESULT.md) 末尾。
 - **历史上服务端版的验收**（2026-12-26 数据层、浏览器 E2E、服务端 mock AI 等）记录在同一文档的前半部分，只作为旧架构的历史记录，不代表当前静态版，也不能当作真实外部 AI 联调结果。
-- **未验证 / 限制**：真实外部 AI 服务商、GitHub Pages 实际部署、多浏览器/移动端、basePath 下的完整口语/模拟面试流程（只做了登录/首页/导航与资源冒烟）尚未验证。验收使用的是系统 Chrome headless。
+- **未验证 / 限制**：真实外部 AI 服务商、多浏览器/移动端、线上（真实 HTTPS 子路径）登录后的完整业务流程与 basePath 下的完整口语/模拟面试流程尚未验证；线上只做了公开页面与静态资源的 HTTP 冒烟（首页/登录页 200、标题正常、12 个关键静态资源 200），basePath 下的登录/导航冒烟仅在本地挂载验证。验收使用的是系统 Chrome headless。
 - 人工复验可参考本文档与 [docs/QA-RESULT.md](docs/QA-RESULT.md)；[docs/ACCEPTANCE.md](docs/ACCEPTANCE.md) 主体仍是服务端版历史清单，顶部已加醒目说明并标注明显过时的条目，静态版请勿直接按旧 API/服务端 cookie 步骤验收。
 - 复核参考题目内容时，请看 [docs/CONTENT-REVIEW.md](docs/CONTENT-REVIEW.md)；它记录了初始题库尚未经过导师/执业医师审阅。
 
-## 部署到 GitHub Pages（尚未执行，待确认）
+## 部署到 GitHub Pages（已上线）
 
-> **状态：静态版尚未推送、尚未部署；以下为确认后的上线步骤，当前没有线上地址。** 目标地址（预期）为 <https://lulu3103.github.io/fushi/>，仓库为 <https://github.com/LuLu3103/fushi>（`main` 分支）。完整步骤与上线后检查表见 [docs/STATIC-DEPLOY.md](docs/STATIC-DEPLOY.md)。
+> **状态：已上线（2026-12-27）。** 静态版已推送到 [LuLu3103/fushi](https://github.com/LuLu3103/fushi) 的 `main`（首次上线 commit `b4809c6`），并通过 GitHub Actions 成功部署到 GitHub Pages：<https://lulu3103.github.io/fushi/>。首次部署 [workflow run 52064048910](https://github.com/LuLu3103/fushi/actions/runs/52064048910) 结论为 `success`（`build`、`deploy` 两个 job 均成功）；Pages 已启用（Source: **GitHub Actions**），Repository Variables `NEXT_PUBLIC_SUPABASE_URL`、`NEXT_PUBLIC_SUPABASE_ANON_KEY` 已配置，仓库主页（Homepage）已设为线上地址。完整记录、上线后检查表与后续更新/回滚说明见 [docs/STATIC-DEPLOY.md](docs/STATIC-DEPLOY.md)。
 
-仓库中**已经存在** `.github/workflows/deploy.yml`：
+仓库中的 `.github/workflows/deploy.yml`：
 
 - 触发：推送到 `main` 或手动 `workflow_dispatch`；
 - 权限：`contents: read`、`pages: write`、`id-token: write`，使用 `github-pages` environment；
 - 构建：Node.js 22 → `npm ci` → 检查公开构建变量 → `npm run build`（环境变量：`NEXT_PUBLIC_BASE_PATH=/fushi`、`NEXT_PUBLIC_SUPABASE_URL=${{ vars.NEXT_PUBLIC_SUPABASE_URL }}`、`NEXT_PUBLIC_SUPABASE_ANON_KEY=${{ vars.NEXT_PUBLIC_SUPABASE_ANON_KEY }}`）→ 校验 `out/index.html`、`out/login/index.html`、`out/.nojekyll` → 上传 `out` 为 Pages artifact；
 - 部署：`actions/deploy-pages` 发布到 GitHub Pages。
 
-上线前需要用户/管理员在 GitHub 上完成（**本轮均未操作**）：
+首次上线已完成的事项（2026-12-27）：
 
-1. **确认发布并推送**：用户确认后，由维护者把本地 `main` 推送到 `https://github.com/LuLu3103/fushi` 的 `main`（本仓库目前领先于 GitHub，不要误以为已推送）。
-2. **Settings → Pages → Build and deployment → Source**：选择 **GitHub Actions**（不是 “Deploy from a branch”）。
-3. **Settings → Secrets and variables → Actions → Variables**（Repository Variables，不是 Secrets）：新增 `NEXT_PUBLIC_SUPABASE_URL` 与 `NEXT_PUBLIC_SUPABASE_ANON_KEY`，值来自 Supabase 的 Project URL 与 anon / publishable key。它们会进入公开静态构建产物，**不要填 service role key、数据库连接串或任何 AI Key**。
-4. （建议）在 Supabase → Authentication → URL Configuration 中把 Site URL / Redirect URLs 同步为 `https://lulu3103.github.io/fushi/` 与 `https://lulu3103.github.io/fushi/**`；保留本地开发地址。
-5. 推送 `main` 后自动运行工作流（或在 Actions → Deploy to GitHub Pages → Run workflow 手动触发），等待 build 与 deploy 两个 job 成功。
+1. **推送 `main`**：静态版已推送到 `https://github.com/LuLu3103/fushi` 的 `main`，推送触发工作流。
+2. **Settings → Pages → Build and deployment → Source**：已选择 **GitHub Actions**（不是 “Deploy from a branch”）。
+3. **Settings → Secrets and variables → Actions → Variables**（Repository Variables，不是 Secrets）：已配置 `NEXT_PUBLIC_SUPABASE_URL` 与 `NEXT_PUBLIC_SUPABASE_ANON_KEY`，值来自 Supabase 的 Project URL 与 anon / publishable key。它们会进入公开静态构建产物，**不要填 service role key、数据库连接串或任何 AI Key**。
+4. （建议核对）在 Supabase → Authentication → URL Configuration 中把 Site URL / Redirect URLs 同步为 `https://lulu3103.github.io/fushi/` 与 `https://lulu3103.github.io/fushi/**`；保留本地开发地址。该项未包含在本次静态 HTTP 冒烟中，如尚未配置请自行确认。
+5. **工作流结果**：推送后自动运行的 run [52064048910](https://github.com/LuLu3103/fushi/actions/runs/52064048910) 中 `build` 与 `deploy` 两个 job 均成功。
 
 **basePath 说明**：仓库名 `fushi` 决定 GitHub Pages 项目页的子路径为 `/fushi`，workflow 已把 `NEXT_PUBLIC_BASE_PATH` 设为 `/fushi`。`next.config.ts` 读取它作为 `basePath`，配合 `trailingSlash: true`，页面内链接与 `_next` 资源会带 `/fushi/` 前缀。本地构建不设置该变量（保持根路径，便于 `npm start` 预览）；不要把它写死进 `.env.example` 的默认值。
 
-上线后至少要验证：
+首次上线已验证（2026-12-27）：
 
-- 打开 <https://lulu3103.github.io/fushi/> 能进入登录页（或未登录时客户端跳转到 `/fushi/login/`）；HTML 中的 CSS/JS 资源路径以 `/fushi/_next/` 开头且返回 200；刷新深层页面（如 `/fushi/textbook/notes/`）仍正常。
-- 用 Supabase 个人账号登录成功；未登录访问 `/fushi/dashboard/` 时虽然静态 HTML 可能先返回 200，但页面不显示受保护内容，并由 `AuthGate` 跳到 `/fushi/login/`；登录后回到 dashboard。
+- <https://lulu3103.github.io/fushi/>（首页）与 <https://lulu3103.github.io/fushi/login/>（登录页）均返回 HTTP **200**，HTML `<title>` 分别为“复试备考系统”与“登录 · 复试备考系统”。
+- 首页与登录页引用的 **12 个不重复 `_next` 静态资源**（10 个 JS + 2 个 CSS）全部返回 HTTP 200，资源 URL 均以 `/fushi/_next/` 开头。
+- 首次部署工作流 run [52064048910](https://github.com/LuLu3103/fushi/actions/runs/52064048910) 的 `build`、`deploy` job 均为 `success`，commit 为 `b4809c6`。
+
+上线后仍建议按需人工确认（本次未全部复测）：
+
+- 用 Supabase 个人账号在线上登录成功；未登录访问 `/fushi/dashboard/` 时由 `AuthGate` 跳到 `/fushi/login/`，登录后回到原站内路径；刷新深层页面（如 `/fushi/textbook/notes/`）仍正常。
 - 抽查侧栏 11 项与 active、首页今日任务、教材精读/搜索/高亮/章节笔记/闪卡、PDF 参考签名链接、文献打卡、口语（仅使用你自己允许 CORS 的真实服务商）、表达积累、面试刷题/错题本、模拟 3 轮追问与复盘。
 - 设置页可以保存 AI 配置到当前浏览器的 `localStorage`；备份可导出并预览（不要随意对真实数据执行覆盖恢复）；PDF 与历史文献恢复分别确认 `0005` / `0006` 已应用。
 - 如页面 404、资源路径缺少 `/fushi`、登录后跳错前缀，先核对 workflow 的 `NEXT_PUBLIC_BASE_PATH` 与 Pages Source；如 AI 报网络/CORS 错误，是服务商不允许从 `https://lulu3103.github.io` 直连，不是本站 API 故障（本版没有 API）。
@@ -321,7 +327,7 @@ npm start   # 另开终端访问 http://localhost:3000
 - 面试题支持 JSON 批量导入并在导入前预览；口语题库目前没有站内批量导入界面，更新口语题请修改 `content/speaking-questions.json` 后执行 `npm run db:seed`。`db:seed` 只做 upsert：从 JSON 中删题不会自动删除数据库中旧的同 id 记录。
 - **纯静态架构的边界**：没有 API 路由、服务端会话、服务端 AI 代理或服务端备份；登录守卫是浏览器端 UI 层，安全由 Supabase RLS 保证；页面 HTML/JS 是公开静态资源。
 - **AI 边界**：Key 以明文存在当前浏览器的 `localStorage`，仅适合个人设备；只填可信 Base URL；清除浏览器数据/换浏览器即丢失配置；备份不含 AI 配置；浏览器直连依赖服务商的 CORS，部分服务商可能不支持；真实外部 AI 尚未验证，已验证的只有本地 CORS mock 与单元测试。旧的 `AI_MOCK_RESPONSES` 演示模式不是静态站点运行时配置。
-- **部署边界**：静态版尚未推送/部署；GitHub Pages 实际部署、真实 HTTPS 子路径下的完整流程尚未验证；basePath 仅通过本地挂载 `/fushi` 的 19 项 HTTP 检查与 9 项登录/导航冒烟验证。仅系统 Chrome headless 经过 E2E，其他浏览器与移动端未测。
+- **部署边界**：静态版已推送并部署到 GitHub Pages（2026-12-27 首次上线），线上首页/登录页与关键静态资源已通过 HTTP 冒烟；真实 HTTPS 子路径下的登录后完整业务流程、真实数据读写与真实外部 AI 调用尚未逐项复测；basePath 的 19 项 HTTP 检查与 9 项登录/导航冒烟仅在本地挂载 `/fushi` 时执行。仅系统 Chrome headless 经过 E2E，其他浏览器与移动端未测。
 - **备份边界**：只包含当前账号的 11 张业务表，不含 AI 配置/Key、登录凭据与共享教材/题库；恢复是覆盖式、非跨表原子的“快照 + 补偿回滚”，跨标签页并发写入不受保护；历史文献恢复依赖 `0006`，PDF 依赖 `0005`，`flashcard_reviews` 删除依赖 `0004`。
 - **历史遗留**：`src/lib/supabase/server.ts`、`src/lib/ai-key*.ts`、`src/lib/backup-server.ts` 等旧服务端 helper 及其测试仍存在，但不参与静态构建；`.env.example` 不再列出 AI 服务端变量，旧的 AI/服务端 cookie 配置方式不再有效。
 - 教材与拆分 PDF 仅供个人学习使用，受版权保护；不要公开传播、再分发，或上传到公开仓库、公开网盘与公开的 Storage bucket。

@@ -1,10 +1,13 @@
-# 静态版部署到 GitHub Pages（待用户确认）
+# 静态版部署到 GitHub Pages（已上线）
 
-> **状态（截至 2026-12-27 本文档新增时）：静态版尚未 push，也尚未部署。** 本文是用户确认后的操作指南，不是已完成的部署记录。当前没有线上地址。
+> **状态：已上线（2026-12-27）。** 静态版已推送到 GitHub `main`，并通过 GitHub Actions 成功部署到 GitHub Pages。本文记录首次上线结果，同时保留上线检查表与后续更新、回滚、排查指南。
 >
-> - 仓库：<https://github.com/LuLu3103/fushi>（`main` 分支）
-> - 目标地址（预期，尚未上线）：<https://lulu3103.github.io/fushi/>
-> - 部署工作流：`.github/workflows/deploy.yml`（文件已存在于本地，随静态版一起推送后生效）
+> - 仓库：<https://github.com/LuLu3103/fushi>（`main` 分支，公开仓库）
+> - 线上地址：<https://lulu3103.github.io/fushi/>（仓库 Homepage 已设为该地址）
+> - 首次上线：2026-12-27；上线 commit `b4809c6`（`docs: 更新静态版说明与 GitHub Pages 部署指南`）
+> - 首次部署工作流：[Deploy to GitHub Pages #52064048910](https://github.com/LuLu3103/fushi/actions/runs/52064048910)，结论 **success**（`build`、`deploy` 两个 job 均成功）
+> - 部署配置：Pages Source 为 **GitHub Actions**；Repository Variables `NEXT_PUBLIC_SUPABASE_URL`、`NEXT_PUBLIC_SUPABASE_ANON_KEY` 已配置
+> - 部署工作流：`.github/workflows/deploy.yml`
 > - 相关说明：[README](../README.md)、[QA-RESULT.md](QA-RESULT.md)
 
 ## 1. 这套静态版是什么
@@ -15,9 +18,9 @@
 - `npm start` 只用于本机预览 `out/`（`scripts/serve-static.mjs`，默认 3000 端口，支持 `PORT` / `HOST`），不参与 GitHub Pages 部署。
 - GitHub Actions 使用 **Node.js 22**、`npm ci` 与 `npm run build`，并把 `out/` 上传为 Pages artifact。
 
-## 2. 上线前检查（确认后、push 前）
+## 2. 上线前检查（首次上线已完成；后续更新可复用）
 
-由维护者在本地仓库执行，确认要发布的内容与仓库状态（下面的命令只是检查，本次文档任务没有执行 push）：
+由维护者在本地仓库执行，确认要发布的内容与仓库状态：
 
 ```powershell
 git status --short
@@ -28,20 +31,24 @@ git diff --stat origin/main..main
 应当：
 
 - `git status --short` 为空；
+- 本地 `main` 包含待发布的提交，并明确与 `origin/main` 的差异（首次上线后本地 `main` 与 `origin/main` 已同步）；
 - 本地 `main` 包含静态化提交（`output: "export"`、`scripts/serve-static.mjs`、0005/0006 迁移、浏览器 AI/备份实现、README、部署 workflow 等）；
-- 没有 `.env.local`、`教材/`、真实 Key、导出产物 `out/` 等被误加入 Git；
-- 不把本指南当作“已发布”的凭证——推送是用户确认后才执行的独立步骤。
+- 没有 `.env.local`、`教材/`、真实 Key、导出产物 `out/` 等被误加入 Git。
 
 Supabase 侧需满足：
 
 - 用户已执行 `0001`–`0006` 全部迁移（用户当前项目已完成）；`0005` 支撑 PDF 签名链接，`0006` 支撑浏览器备份恢复历史文献，`0004` 提供 `flashcard_reviews` 的本人 DELETE policy。
 - 教材、内置口语题库、内置面试题库已导入；教材章节 PDF 已上传到私有 bucket（默认 `textbook-pdf`，`public=false`）。
 - 个人邮箱密码账号已在 Supabase Authentication 创建；公开注册已关闭。
-- 建议在 Supabase → Authentication → URL Configuration 中配置生产地址：
+- 建议在 Supabase → Authentication → URL Configuration 中配置生产地址（首次部署的静态 HTTP 冒烟未覆盖此项，请自行确认是否已配置）：
   - Site URL：`https://lulu3103.github.io/fushi/`
   - Redirect URLs：`https://lulu3103.github.io/fushi/**`（本地开发保留 `http://localhost:3000/**`）
 
-## 3. 推送本地 main（用户确认后执行）
+## 3. 推送 main 与触发部署（首次上线已完成；后续更新同样适用）
+
+2026-12-27 首次上线时，本地 `main`（`b4809c6`）已推送到 `origin/main`，Actions run [52064048910](https://github.com/LuLu3103/fushi/actions/runs/52064048910) 自动运行并成功完成 build 与 deploy。
+
+后续更新使用同样的推送方式：
 
 ```powershell
 git push origin main
@@ -49,21 +56,18 @@ git push origin main
 
 推送到 `main` 会触发 `.github/workflows/deploy.yml` 的 `push` 事件。也可以在 GitHub 的 Actions 页面手动 `Run workflow`（workflow 支持 `workflow_dispatch`）。**不要使用强制推送**，也不要推送到其它分支来期待自动部署（工作流只监听 `main`）。
 
-> 如果用户希望先只验证构建、不发布，可先看下方的“手动触发”与 Actions 日志；在 Pages Source 未设置时 deploy job 可能失败，但 build job 仍能验证 `out/` 产物。
+## 4. GitHub Pages Source（已配置）
 
-## 4. 配置 GitHub Pages Source
+**已完成（2026-12-27）：** 仓库 **Settings → Pages → Build and deployment → Source** 已设为 **GitHub Actions**（不是 “Deploy from a branch”）；Pages 已启用，项目页地址为 `https://lulu3103.github.io/fushi/`（仓库名 `fushi` 即子路径 `/fushi`）。GitHub API 的 Pages 配置显示 `build_type: "workflow"`。
 
-在 GitHub 仓库页面：
+- 工作流内的 `actions/configure-pages@v5` 会读取 Pages 配置；`deploy` job 使用 `github-pages` environment（由 Pages 启用时自动创建）。
+- 如需在新仓库 / 新 fork 复现，再按上述路径把 Source 设为 GitHub Actions。
 
-**Settings → Pages → Build and deployment → Source → GitHub Actions**
+## 5. Repository Variables（已配置；公开构建变量）
 
-- 选择的是 “GitHub Actions”，不是 “Deploy from a branch”。
-- 仓库是公开仓库，Pages 可启用；项目页地址为 `https://lulu3103.github.io/fushi/`（仓库名 `fushi` 即子路径 `/fushi`）。
-- 工作流内的 `actions/configure-pages@v5` 会读取 Pages 配置；`deploy` job 使用 `github-pages` environment（通常由 Pages 启用时自动创建）。
+**已完成（2026-12-27）：** 已在 **Settings → Secrets and variables → Actions → Variables** 配置以下两个 Repository Variables（不是 Secrets）：`NEXT_PUBLIC_SUPABASE_URL`、`NEXT_PUBLIC_SUPABASE_ANON_KEY`。其值仅来自 Supabase 的公开 Project URL 与 anon / publishable key，本文档不记录值。
 
-## 5. 配置 Repository Variables（公开构建变量）
-
-在 GitHub 仓库页面：
+配置位置（如需在新仓库复现）：
 
 **Settings → Secrets and variables → Actions → Variables → New repository variable**
 
@@ -81,17 +85,37 @@ git push origin main
 - 工作流还固定 Node 22、`npm ci`、`npm run build`、`actions/upload-pages-artifact@v3`（`path: out`）、`actions/deploy-pages@v4`；构建后会检查 `out/index.html`、`out/login/index.html`、`out/.nojekyll`。
 - 若使用自定义教材 Storage bucket，当前 workflow 没有传 `NEXT_PUBLIC_SUPABASE_TEXTBOOK_BUCKET`，部署会按默认 `textbook-pdf` 使用。需要自定义时，须在 workflow 的 `Build static site` 环境变量中补上同名公开变量，并确保与导入脚本使用的 bucket 一致（这属于后续代码/工作流改动）。
 
-## 6. 运行工作流
+## 6. 首次部署运行记录
+
+2026-12-27 首次上线的工作流运行：
+
+| 项目 | 值 |
+| --- | --- |
+| Run | [52064048910](https://github.com/LuLu3103/fushi/actions/runs/52064048910)（`push`，`main`） |
+| Commit | `b4809c6`（`b4809c67b839d73d1c12eb2dcfc7dc1763712cf5`） |
+| 结论 | **success**（`build`、`deploy` 两个 job 均成功） |
+| Job `build` | success：Checkout → Setup Node 22 → `npm ci` → 检查公开构建变量 → Configure Pages → `npm run build`（环境变量 `NEXT_PUBLIC_BASE_PATH=/fushi` 与两个 Repository Variables）→ 检查 `out/` → 上传 Pages artifact |
+| Job `deploy` | success：`actions/deploy-pages@v4` 发布到 GitHub Pages，输出 `page_url` |
+| 时间（Asia/Shanghai） | 创建 13:40:13，build 完成 13:41:07，deploy 完成 13:41:38（2026-12-27） |
+
+后续更新：
 
 1. 推送 `main` 后打开 **Actions → Deploy to GitHub Pages**，查看最新运行。
-2. 两个 job 都应成功：
-   - `build`：Checkout → Setup Node 22 → `npm ci` → 检查公开构建变量 → Configure Pages → `npm run build`（环境变量 `NEXT_PUBLIC_BASE_PATH=/fushi` 与两个 Repository Variables）→ 检查 `out/` → 上传 Pages artifact。
-   - `deploy`：`actions/deploy-pages@v4` 发布，输出 `page_url`。
+2. 两个 job 都应成功：`build` 完成构建并上传 artifact；`deploy` 由 `actions/deploy-pages@v4` 发布，输出 `page_url`。
 3. 若失败：先看失败步骤与日志；变量为空会停在 “Check public build variables”，Pages Source 未设为 GitHub Actions 可能在 deploy 阶段失败。修正后在该运行页面点 **Re-run failed jobs**（或重新推送/手动触发）。
 
 ## 7. 上线后验证清单
 
-以下步骤在第一次成功部署后执行，不能仅凭本地验收就宣称已通过。
+以下清单用于上线后验证与后续更新抽查。2026-12-27 首次上线已执行公开静态页面与资源的 HTTP 冒烟（见 7.0）；涉及登录、数据写入与真实 AI 服务商的条目本次未逐项复测，仍按需人工确认。
+
+### 7.0 首次上线已完成的验证（2026-12-27）
+
+- [x] `https://lulu3103.github.io/fushi/`（首页）返回 HTTP **200**，HTML `<title>` 为“复试备考系统”。
+- [x] `https://lulu3103.github.io/fushi/login/`（登录页）返回 HTTP **200**，HTML `<title>` 为“登录 · 复试备考系统”。
+- [x] 首页与登录页引用的 **12 个不重复 `_next` 静态资源**（10 个 JS + 2 个 CSS）全部返回 HTTP 200；资源 URL 均以 `/fushi/_next/` 开头，首页 HTML 中不存在根路径 `/_next/` 引用。
+- [x] Actions run 52064048910 的 `build` 与 `deploy` job 均为成功，commit 为 `b4809c6`。
+
+本次 HTTP 冒烟未覆盖：浏览器端未登录跳转、登录后的完整学习流程、Supabase 真实数据读写、AI 真实服务商调用等。
 
 ### 7.1 页面与资源
 
@@ -141,4 +165,4 @@ git push origin main
 | AI 保存成功但请求失败 | 打开浏览器 Network 看请求是否直连服务商、是否有 CORS 错误；检查 Base URL 是否应带 `/v1` 等路径、模型名与 Key 是否有效（真实服务商未在本仓库验证）。 |
 | PDF 参考报需要迁移 0005 | 在 Supabase SQL Editor 执行 `202612270005_textbook_pdf_storage_read.sql`（用户当前环境已执行 0001–0006）。 |
 | 恢复备份时历史文献失败 | 确认 `202612270006_literature_restore_rpc.sql` 已执行，且使用的是登录用户（不是匿名/错误项目）。 |
-| 需要确认是否真正上线 | 只有 push 成功、workflow 的 build 与 deploy 均成功、且上面的上线后清单已实际验证，才能说已上线；此前 README 的“尚未推送/部署”状态仍然有效。 |
+| 如何确认线上版本 / 是否已上线 | 已上线（2026-12-27）：查看 [run 52064048910](https://github.com/LuLu3103/fushi/actions/runs/52064048910) 的 commit 与 `main` 是否一致，以及 build/deploy 是否成功；再访问 <https://lulu3103.github.io/fushi/> 核对标题与关键资源 200。后续发布同理，以最近一次成功的 Deploy to GitHub Pages run 为准。 |
