@@ -3,6 +3,7 @@ import {
   AI_CLIENT_NOT_CONFIGURED_MESSAGE,
   AI_CONFIG_STORAGE_KEY,
   clearAIConfig,
+  fetchAvailableModels,
   getAIConfigStatus,
   readAIConfig,
   requestSpeakingFeedback,
@@ -116,6 +117,7 @@ afterEach(() => {
   vi.unstubAllGlobals();
   vi.restoreAllMocks();
   vi.unstubAllEnvs();
+  vi.useRealTimers();
   supabaseMocks.createClient.mockReset();
 });
 
@@ -274,6 +276,224 @@ describe("client-ai 的 localStorage 配置", () => {
     }
     expect(message).toContain("localStorage");
     expect(message).not.toContain(KEY);
+  });
+});
+
+describe("fetchAvailableModels 检测可用模型", () => {
+  const MODELS_BASE_URL = "https://provider.example/v1";
+  const MODELS_URL = `${MODELS_BASE_URL}/models`;
+
+  function jsonResponse(payload: unknown, status = 200): Response {
+    return new Response(JSON.stringify(payload), {
+      status,
+      headers: { "Content-Type": "application/json" },
+    });
+  }
+
+  async function captureModelsError(input: Parameters<typeof fetchAvailableModels>[0]): Promise<string> {
+    const error = await fetchAvailableModels(input).catch((caught: unknown) => caught);
+    expect(error).toBeInstanceOf(Error);
+    return (error as Error).message;
+  }
+
+  it("用 GET 请求 /models 并带 Bearer 认证，解析、trim、去重、排序后返回", async () => {
+    const fetchMock = vi.fn().mockResolvedValue(
+      jsonResponse({
+        object: "list",
+        data: [
+          { id: " zeta-model " },
+          { id: "alpha-model" },
+          { id: "zeta-model" },
+          { id: "   " },
+          { id: "" },
+          { id: 42 },
+          { name: "no-id-field" },
+          "beta-model",
+        ],
+      }),
+    );
+    vi.stubGlobal("fetch", fetchMock);
+
+    const result = await fetchAvailableModels({
+      baseUrl: " https://provider.example/v1/ ",
+      apiKey: KEY,
+    });
+
+    expect(result).toEqual({
+      models: ["alpha-model", "beta-model", "zeta-model"],
+      total: 3,
+      truncated: false,
+    });
+    expect(fetchMock).toHaveBeenCalledTimes(1);
+    const [url, init] = fetchMock.mock.calls[0] as [string, RequestInit];
+    expect(url).toBe(MODELS_URL);
+    expect(init.method).toBe("GET");
+    expect(init.headers).toEqual({
+      Authorization: `Bearer ${KEY}`,
+      Accept: "application/json",
+    });
+    expect(init.signal).toBeInstanceOf(AbortSignal);
+    expect(JSON.stringify(result)).not.toContain(KEY);
+  });
+
+  it("兼容直接数组、data 为对象以及直接返回模型对象的响应", async () => {
+    const fetchMock = vi
+      .fn()
+      .mockResolvedValueOnce(jsonResponse([{ id: "array-b" }, "array-a"]))
+      .mockResolvedValueOnce(jsonResponse({ data: { id: "single-in-data" } }))
+      .mockResolvedValueOnce(jsonResponse({ id: "direct-model" }));
+    vi.stubGlobal("fetch", fetchMock);
+
+    await expect(
+      fetchAvailableModels({ baseUrl: MODELS_BASE_URL, apiKey: KEY }),
+    ).resolves.toMatchObject({ models: ["array-a", "array-b"], total: 2, truncated: false });
+    await expect(
+      fetchAvailableModels({ baseUrl: MODELS_BASE_URL, apiKey: KEY }),
+    ).resolves.toMatchObject({ models: ["single-in-data"], total: 1, truncated: false });
+    await expect(
+      fetchAvailableModels({ baseUrl: MODELS_BASE_URL, apiKey: KEY }),
+    ).resolves.toMatchObject({ models: ["direct-model"], total: 1, truncated: false });
+    expect(fetchMock).toHaveBeenCalledTimes(3);
+  });
+
+  it("去重排序后最多返回 300 个，并标记截断与服务商返回的总数", async () => {
+    const ids = Array.from({ length: 340 }, (_, index) => `model-${String(index).padStart(3, "0")}`);
+    const payload = {
+      data: [...ids.map((id) => ({ id })), ...ids.slice(0, 20).map((id) => ({ id }))],
+    };
+    vi.stubGlobal("fetch", vi.fn().mockResolvedValue(jsonResponse(payload)));
+
+    const result = await fetchAvailableModels({ baseUrl: MODELS_BASE_URL, apiKey: KEY });
+
+    expect(result.total).toBe(340);
+    expect(result.truncated).toBe(true);
+    expect(result.models).toHaveLength(300);
+    expect(result.models[0]).toBe("model-000");
+    expect(result.models[299]).toBe("model-299");
+    expect(new Set(result.models).size).toBe(300);
+  });
+
+  it("缺少 API Key、Base URL 非法或 Key 非法时直接报错且不发起网络请求", async () => {
+    const fetchMock = vi.fn();
+    vi.stubGlobal("fetch", fetchMock);
+
+    for (const apiKey of ["", "   ", undefined, null]) {
+      await expect(fetchAvailableModels({ baseUrl: MODELS_BASE_URL, apiKey })).rejects.toThrow(
+        /请先填写 API Key/,
+      );
+    }
+    await expect(fetchAvailableModels({ baseUrl: "not-a-url", apiKey: KEY })).rejects.toThrow(/Base URL/);
+    await expect(
+      fetchAvailableModels({ baseUrl: "https://provider.example/v1?a=1", apiKey: KEY }),
+    ).rejects.toThrow(/Base URL/);
+    await expect(fetchAvailableModels({ baseUrl: MODELS_BASE_URL, apiKey: "short" })).rejects.toThrow(
+      /API Key/,
+    );
+    expect(fetchMock).not.toHaveBeenCalled();
+  });
+
+  it("401/403 提示 Key 无效或无权限，404 提示不支持模型列表，其他状态含状态码且不泄露上游正文", async () => {
+    const upstreamSecret = "upstream-secret-body-should-never-appear";
+    const cases: { status: number; pattern: RegExp }[] = [
+      { status: 401, pattern: /API Key 无效或没有权限（HTTP 401）/ },
+      { status: 403, pattern: /API Key 无效或没有权限（HTTP 403）/ },
+      { status: 404, pattern: /未提供模型列表接口（HTTP 404）.*不支持 \/models/ },
+      { status: 500, pattern: /HTTP 500/ },
+      { status: 429, pattern: /HTTP 429/ },
+    ];
+
+    for (const { status, pattern } of cases) {
+      const fetchMock = vi
+        .fn()
+        .mockResolvedValue(
+          jsonResponse({ error: { message: upstreamSecret, code: "secret-code" } }, status),
+        );
+      vi.stubGlobal("fetch", fetchMock);
+
+      const message = await captureModelsError({ baseUrl: MODELS_BASE_URL, apiKey: KEY });
+
+      expect(fetchMock).toHaveBeenCalledTimes(1);
+      expect(message).toMatch(pattern);
+      expect(message).toMatch(/手动填写/);
+      expect(message).not.toContain(KEY);
+      expect(message).not.toContain(upstreamSecret);
+      expect(message).not.toContain("secret-code");
+    }
+  });
+
+  it("网络失败（含浏览器 CORS 限制）时提示检查网络/跨域，并说明可继续手填", async () => {
+    const fetchMock = vi.fn().mockRejectedValue(new TypeError("Failed to fetch"));
+    vi.stubGlobal("fetch", fetchMock);
+
+    const message = await captureModelsError({ baseUrl: MODELS_BASE_URL, apiKey: KEY });
+
+    expect(message).toMatch(/无法连接模型列表接口/);
+    expect(message).toMatch(/网络/);
+    expect(message).toMatch(/跨域（CORS）/);
+    expect(message).toMatch(/手动填写/);
+    expect(message).not.toContain(KEY);
+    expect(fetchMock).toHaveBeenCalledTimes(1);
+  });
+
+  it("超过注入的超时时间后中止请求并给出超时提示", async () => {
+    vi.useFakeTimers();
+    try {
+      const fetchMock = vi.fn(
+        (_url: string, init?: RequestInit) =>
+          new Promise<Response>((_resolve, reject) => {
+            init?.signal?.addEventListener("abort", () => {
+              const error = new Error("The operation was aborted.");
+              error.name = "AbortError";
+              reject(error);
+            });
+          }),
+      );
+      vi.stubGlobal("fetch", fetchMock);
+
+      const pending = fetchAvailableModels({ baseUrl: MODELS_BASE_URL, apiKey: KEY, timeoutMs: 25 });
+      const assertion = expect(pending).rejects.toThrow(/超时/);
+      await vi.advanceTimersByTimeAsync(25);
+      await assertion;
+
+      expect(fetchMock).toHaveBeenCalledTimes(1);
+      const init = fetchMock.mock.calls[0]?.[1] as RequestInit;
+      expect(init.signal?.aborted).toBe(true);
+    } finally {
+      vi.useRealTimers();
+    }
+  });
+
+  it("响应不是 JSON、格式无法识别或列表为空时提示手动填写，不泄露响应正文", async () => {
+    const responseSecret = "upstream-secret-response-body";
+    const cases: { response: Response; pattern: RegExp }[] = [
+      {
+        response: new Response(`<html>${responseSecret}</html>`, {
+          status: 200,
+          headers: { "Content-Type": "text/html" },
+        }),
+        pattern: /无法解析.*手动填写/,
+      },
+      {
+        response: jsonResponse({ error: responseSecret }),
+        pattern: /格式无法识别.*手动填写/,
+      },
+      {
+        response: jsonResponse({ data: [{ id: "   " }, { name: "missing-id" }] }),
+        pattern: /没有返回任何可用模型.*手动填写/,
+      },
+      {
+        response: jsonResponse({ data: [] }),
+        pattern: /没有返回任何可用模型.*手动填写/,
+      },
+    ];
+
+    for (const { response, pattern } of cases) {
+      vi.stubGlobal("fetch", vi.fn().mockResolvedValue(response));
+      const message = await captureModelsError({ baseUrl: MODELS_BASE_URL, apiKey: KEY });
+      expect(message).toMatch(pattern);
+      expect(message).not.toContain(KEY);
+      expect(message).not.toContain(responseSecret);
+    }
   });
 });
 

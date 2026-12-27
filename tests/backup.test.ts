@@ -84,6 +84,18 @@ function buildTables(): BackupTables {
         created_at: TS,
       },
     ],
+    speaking_timed_sessions: [
+      {
+        id: uuid(8),
+        user_id: OTHER_USER_ID,
+        question_id: "sq-01",
+        question_snapshot: "Tell me about yourself.",
+        started_at: TS,
+        ended_at: "2026-12-26T10:01:00.000Z",
+        duration_seconds: 60,
+        created_at: TS,
+      },
+    ],
     expressions: [
       {
         id: uuid(5),
@@ -214,8 +226,8 @@ describe("backup format and validation", () => {
     expect(result.payload.app).toBe(BACKUP_APP);
     expect(result.payload.version).toBe(BACKUP_VERSION);
     expect(result.payload.exportedAt).toBe("2026-12-26T10:20:00.000Z");
-    expect(result.summary.totalRows).toBe(11);
-    expect(result.summary.nonEmptyTableCount).toBe(11);
+    expect(result.summary.totalRows).toBe(12);
+    expect(result.summary.nonEmptyTableCount).toBe(12);
     expect(result.summary.rows.map((row) => row.name)).toEqual([...BACKUP_TABLE_NAMES]);
     for (const name of BACKUP_TABLE_NAMES) expect(result.summary.counts[name]).toBe(1);
     expect(result.summary.rows.find((row) => row.name === "literature_records")?.label).toBe("文献打卡");
@@ -257,6 +269,22 @@ describe("backup format and validation", () => {
     const wrongShape = buildPayload();
     (wrongShape.tables as unknown as Record<string, unknown>).flashcards = { "0": {} };
     expectInvalid(wrongShape, /必须是数组/);
+  });
+
+  it("兼容旧版 v1 备份：缺少新增的口语计时记录表时按空表导入，其它表仍缺一不可", () => {
+    const legacy = buildPayload();
+    delete (legacy.tables as Partial<BackupTables>).speaking_timed_sessions;
+    const result = expectValid(legacy);
+    expect(result.payload.version).toBe(BACKUP_VERSION);
+    expect(result.payload.tables.speaking_timed_sessions).toEqual([]);
+    expect(result.summary.counts.speaking_timed_sessions).toBe(0);
+    expect(result.summary.rows.map((row) => row.name)).toEqual([...BACKUP_TABLE_NAMES]);
+    expect(result.summary.totalRows).toBe(11);
+    expect(result.summary.nonEmptyTableCount).toBe(11);
+
+    const stillMissing = buildPayload();
+    delete (stillMissing.tables as Partial<BackupTables>).speaking_attempts;
+    expectInvalid(stillMissing, /缺少数据表/);
   });
 
   it("拒绝未知字段与缺失字段，错误信息不回显字段值", () => {
@@ -332,6 +360,76 @@ describe("backup format and validation", () => {
     }, /取值不在允许范围内/);
   });
 
+  it("校验口语计时记录的时长范围、快照长度、时间顺序、ID 与必填字段", () => {
+    for (const duration of [0, 86401, -1]) {
+      expectTablesInvalid((tables) => {
+        tables.speaking_timed_sessions[0].duration_seconds = duration;
+      }, /超出允许范围/);
+    }
+    expectTablesInvalid((tables) => {
+      tables.speaking_timed_sessions[0].duration_seconds = 60.5;
+    }, /类型或格式不正确/);
+    expectTablesInvalid((tables) => {
+      tables.speaking_timed_sessions[0].duration_seconds = "60";
+    }, /类型或格式不正确/);
+    expectTablesInvalid((tables) => {
+      tables.speaking_timed_sessions[0].id = "not-a-uuid";
+    }, /类型或格式不正确/);
+    expectTablesInvalid((tables) => {
+      tables.speaking_timed_sessions[0].started_at = "not-a-time";
+    }, /类型或格式不正确/);
+    expectTablesInvalid((tables) => {
+      tables.speaking_timed_sessions[0].ended_at = "not-a-time";
+    }, /类型或格式不正确/);
+    expectTablesInvalid((tables) => {
+      tables.speaking_timed_sessions[0].question_id = 123;
+    }, /类型或格式不正确/);
+    expectTablesInvalid((tables) => {
+      tables.speaking_timed_sessions[0].question_snapshot = "   ";
+    }, /长度不符合要求/);
+    expectTablesInvalid((tables) => {
+      tables.speaking_timed_sessions[0].question_snapshot = "题".repeat(1001);
+    }, /长度不符合要求/);
+    expectTablesInvalid((tables) => {
+      tables.speaking_timed_sessions[0].ended_at = "2026-12-26T09:59:59.000Z";
+    }, /结束时间早于开始时间/);
+    for (const field of ["id", "question_id", "question_snapshot", "started_at", "ended_at", "duration_seconds"] as const) {
+      expectTablesInvalid((tables) => {
+        delete (tables.speaking_timed_sessions[0] as BackupRow)[field];
+      }, new RegExp(`缺少字段“${field}”`));
+    }
+    expectTablesInvalid((tables) => {
+      tables.speaking_timed_sessions[0].created_at = "not-a-time";
+    }, /类型或格式不正确/);
+  });
+
+  it("口语计时记录接受时长 1/86400、快照 1000 字符、question_id 为 null 与起止时间相同", () => {
+    const tables = buildTables();
+    tables.speaking_timed_sessions[0].duration_seconds = 1;
+    tables.speaking_timed_sessions[0].question_snapshot = "题".repeat(1000);
+    tables.speaking_timed_sessions[0].question_id = null;
+    tables.speaking_timed_sessions[0].ended_at = tables.speaking_timed_sessions[0].started_at;
+    expectValid(buildPayload(tables));
+
+    tables.speaking_timed_sessions[0].duration_seconds = 86400;
+    expectValid(buildPayload(tables));
+  });
+
+  it("口语计时记录的 user_id 可省略或为非法值，导入时一律改写为当前用户且保留 id / question_id", () => {
+    const tables = buildTables();
+    tables.speaking_timed_sessions[0].user_id = "not-a-uuid";
+    const prepared = prepareRowsForRestore(expectValid(buildPayload(tables)).payload.tables, CURRENT_USER_ID);
+    expect(prepared.speaking_timed_sessions[0].user_id).toBe(CURRENT_USER_ID);
+    expect(prepared.speaking_timed_sessions[0].id).toBe(uuid(8));
+    expect(prepared.speaking_timed_sessions[0].question_id).toBe("sq-01");
+
+    const omitted = buildTables();
+    delete (omitted.speaking_timed_sessions[0] as BackupRow).user_id;
+    const preparedOmitted = prepareRowsForRestore(expectValid(buildPayload(omitted)).payload.tables, CURRENT_USER_ID);
+    expect(preparedOmitted.speaking_timed_sessions[0].id).toBe(uuid(8));
+    expect(preparedOmitted.speaking_timed_sessions[0].user_id).toBe(CURRENT_USER_ID);
+  });
+
   it("允许合法可空字段为 null", () => {
     const tables = buildTables();
     tables.expressions[0].source_attempt_id = null;
@@ -339,6 +437,7 @@ describe("backup format and validation", () => {
     tables.flashcards[0].last_result = null;
     tables.flashcards[0].last_reviewed_at = null;
     tables.interview_progress[0].familiarity = null;
+    tables.speaking_timed_sessions[0].question_id = null;
     expectValid(buildPayload(tables));
   });
 
@@ -369,6 +468,9 @@ describe("backup format and validation", () => {
     }, /重复记录/);
     expectTablesInvalid((tables) => {
       tables.textbook_highlights.push({ ...tables.textbook_highlights[0], id: uuid(22) });
+    }, /重复记录/);
+    expectTablesInvalid((tables) => {
+      tables.speaking_timed_sessions.push({ ...tables.speaking_timed_sessions[0], duration_seconds: 30 });
     }, /重复记录/);
   });
 
@@ -422,7 +524,12 @@ describe("backup scope and restore ordering", () => {
       expect(name).not.toMatch(/api_key|cookie|password|passwd|secret|token/i);
     }
     expect(BACKUP_TABLES.find((def) => def.name === "interview_questions")?.ownerColumn).toBe("owner_id");
-    expect(BACKUP_TABLES.filter((def) => def.ownerColumn === "user_id")).toHaveLength(10);
+    expect(BACKUP_TABLES.filter((def) => def.ownerColumn === "user_id")).toHaveLength(11);
+    expect(BACKUP_TABLES.find((def) => def.name === "speaking_timed_sessions")).toMatchObject({
+      label: "口语计时记录",
+      ownerColumn: "user_id",
+      orderBy: ["user_id", "created_at", "id"],
+    });
   });
 
   it("写入顺序覆盖全部表且父表先于子表；删除顺序相反", () => {
@@ -468,15 +575,15 @@ describe("backup summary and parsing", () => {
     const payload = buildPayload(tables);
     const summary = summarizeBackup(payload);
     expect(summary.counts.flashcards).toBe(2);
-    expect(summary.totalRows).toBe(12);
-    expect(summary.nonEmptyTableCount).toBe(11);
+    expect(summary.totalRows).toBe(13);
+    expect(summary.nonEmptyTableCount).toBe(12);
     expect(countBackupRows(payload.tables)).toEqual(summary.counts);
   });
 
   it("parseBackupText 支持 BOM，友好处理无效 JSON 与未知版本", () => {
     const good = parseBackupText("\uFEFF" + JSON.stringify(buildPayload()));
     expect(good.ok).toBe(true);
-    if (good.ok) expect(good.summary.totalRows).toBe(11);
+    if (good.ok) expect(good.summary.totalRows).toBe(12);
 
     const bad = parseBackupText("{not json");
     expect(bad.ok).toBe(false);

@@ -1,0 +1,609 @@
+/* 教材精读 · 章节思维导图 + 阅读视图切换（页面私有样式，CSS Module）。 */
+
+.wrap {
+  --mm-rail: 26px;
+  --mm-elbow-w: 16px;
+  --mm-col-gap: 44px;
+  --mm-row-gap: 18px;
+  --mm-drop: 22px;
+  --mm-elbow: 26px;
+  --mm-point-gap: 8px;
+  --mm-line: #c7d8f3;
+  margin-bottom: 18px;
+  color: var(--color-ink, #0f1b33);
+}
+
+/* ---------- 阅读区“知识卡 / 思维导图”切换（page.tsx 放进 reader-bar） ---------- */
+
+.viewSwitch {
+  display: inline-flex;
+  flex: 0 1 auto;
+  align-items: center;
+  gap: 2px;
+  padding: 3px;
+  border: 1px solid rgba(37, 99, 235, 0.16);
+  border-radius: 999px;
+  background: rgba(239, 246, 255, 0.92);
+  box-shadow: inset 0 1px 2px rgba(30, 58, 138, 0.05);
+}
+
+.viewSwitchButton {
+  display: inline-flex;
+  align-items: center;
+  justify-content: center;
+  gap: 5px;
+  padding: 5px 11px;
+  border: 0;
+  border-radius: 999px;
+  background: transparent;
+  color: #3b5a8a;
+  font-family: inherit;
+  font-size: 11.5px;
+  font-weight: 600;
+  line-height: 1.4;
+  white-space: nowrap;
+  cursor: pointer;
+  transition: background 150ms ease, color 150ms ease, box-shadow 150ms ease;
+}
+
+.viewSwitchButton:hover:not(:disabled):not(.viewSwitchButtonActive) {
+  background: rgba(255, 255, 255, 0.78);
+  color: var(--color-pine-800, #1d4ed8);
+}
+
+.viewSwitchButton:focus-visible {
+  outline: 2px solid #2563eb;
+  outline-offset: 2px;
+}
+
+.viewSwitchButtonActive {
+  background: linear-gradient(135deg, #2563eb 0%, #1d4ed8 100%);
+  color: #ffffff;
+  box-shadow: 0 4px 10px rgba(29, 78, 216, 0.26);
+}
+
+.viewSwitchButton:disabled {
+  opacity: 0.55;
+  cursor: not-allowed;
+}
+
+.viewSwitchIcon {
+  flex: 0 0 auto;
+}
+
+/* 阅读区中承载导图 / 知识卡的两块面板：用 hidden 切换，卡片 DOM 与状态保留。 */
+.pane {
+  scroll-margin-top: 88px;
+}
+
+.pane[hidden],
+.cardsPane[hidden] {
+  display: none;
+}
+
+/* ---------- 导图头部 ---------- */
+
+.head {
+  display: flex;
+  flex-wrap: wrap;
+  align-items: flex-end;
+  justify-content: space-between;
+  gap: 10px 14px;
+  margin-bottom: 14px;
+  padding: 0 6px;
+}
+
+.eyebrow {
+  margin: 0 0 3px;
+  color: #2563eb;
+  font-size: 10px;
+  font-weight: 700;
+  letter-spacing: 0.14em;
+  line-height: 1.4;
+}
+
+.headTitle {
+  margin: 0;
+  color: var(--color-pine-950, #172554);
+  font-size: clamp(20px, 2vw, 23px);
+  font-weight: 650;
+  letter-spacing: -0.01em;
+  line-height: 1.3;
+}
+
+.headSub {
+  margin: 5px 0 0;
+  color: var(--color-ink-faint, #5f6f89);
+  font-size: 11px;
+  line-height: 1.7;
+}
+
+.expandAll {
+  display: inline-flex;
+  flex: 0 0 auto;
+  align-items: center;
+  gap: 5px;
+  padding: 6px 12px;
+  border: 1px solid rgba(37, 99, 235, 0.2);
+  border-radius: 999px;
+  background: #ffffff;
+  color: var(--color-pine-800, #1d4ed8);
+  font-family: inherit;
+  font-size: 11.5px;
+  font-weight: 600;
+  line-height: 1.4;
+  white-space: nowrap;
+  cursor: pointer;
+  box-shadow: 0 3px 8px rgba(30, 58, 138, 0.06);
+  transition: background 150ms ease, border-color 150ms ease, box-shadow 150ms ease;
+}
+
+.expandAll:hover {
+  border-color: rgba(37, 99, 235, 0.4);
+  background: #eff6ff;
+  box-shadow: 0 5px 12px rgba(30, 58, 138, 0.1);
+}
+
+.expandAll:focus-visible {
+  outline: 2px solid #2563eb;
+  outline-offset: 2px;
+}
+
+/* ---------- 画布、中心主题 ---------- */
+
+.board {
+  position: relative;
+  padding: clamp(18px, 2.6vw, 30px) clamp(12px, 2.4vw, 28px) clamp(20px, 3vw, 34px);
+  border: 1px solid rgba(37, 99, 235, 0.12);
+  border-radius: 24px;
+  background:
+    radial-gradient(circle at 1px 1px, rgba(59, 130, 246, 0.1) 1px, transparent 0) 0 0 / 18px 18px,
+    linear-gradient(165deg, #ffffff 0%, #f8fbff 52%, #f4f8ff 100%);
+  box-shadow: 0 14px 36px rgba(30, 58, 138, 0.07);
+  overflow: hidden;
+}
+
+.root {
+  position: relative;
+  width: min(100%, 620px);
+  margin: 0 auto;
+  padding: 17px 22px 16px;
+  border-radius: 20px;
+  background: linear-gradient(135deg, #1e3a8a 0%, #1d4ed8 55%, #2563eb 100%);
+  color: #ffffff;
+  text-align: center;
+  box-shadow: 0 16px 32px rgba(29, 78, 216, 0.24), inset 0 1px 0 rgba(255, 255, 255, 0.18);
+}
+
+.rootKicker {
+  display: inline-flex;
+  align-items: center;
+  margin: 0 0 6px;
+  padding: 2px 10px;
+  border-radius: 999px;
+  background: rgba(255, 255, 255, 0.92);
+  color: #1e3a8a;
+  font-size: 10px;
+  font-weight: 700;
+  letter-spacing: 0.08em;
+  line-height: 1.8;
+}
+
+.rootTitle {
+  margin: 0 0 7px;
+  color: #ffffff;
+  font-size: clamp(19px, 2.2vw, 25px);
+  font-weight: 650;
+  letter-spacing: -0.005em;
+  line-height: 1.35;
+  overflow-wrap: anywhere;
+}
+
+.rootOverview {
+  max-width: 56ch;
+  margin: 0 auto;
+  color: rgba(255, 255, 255, 0.96);
+  font-size: 13px;
+  line-height: 1.85;
+  overflow-wrap: anywhere;
+}
+
+/* 中心主题向下的主干线。 */
+.stem {
+  position: relative;
+  width: 2px;
+  height: 24px;
+  margin: 0 auto;
+  border-radius: 2px;
+  background: var(--mm-line);
+}
+
+/* ---------- 分支树：主干线 + 两列分支卡（窄屏一列） ---------- */
+
+.columns {
+  position: relative;
+  display: grid;
+  grid-template-columns: repeat(2, minmax(0, 1fr));
+  grid-auto-flow: column;
+  grid-template-rows: repeat(var(--mm-rows, 3), auto);
+  column-gap: var(--mm-col-gap);
+  row-gap: var(--mm-row-gap);
+  padding: var(--mm-drop) var(--mm-rail) 0;
+  align-items: stretch;
+}
+
+/* 横梁：左段从第一列主干连到中心，右段从中心连到第二列主干。 */
+.columns::before,
+.columns::after {
+  content: "";
+  position: absolute;
+  top: 0;
+  height: 2px;
+  border-radius: 2px;
+  background: var(--mm-line);
+}
+
+.columns::before {
+  left: calc(var(--mm-rail) - var(--mm-elbow-w));
+  right: 50%;
+}
+
+.columns::after {
+  left: 50%;
+  width: calc(var(--mm-col-gap) / 2 - var(--mm-elbow-w));
+}
+
+.branch {
+  position: relative;
+  min-width: 0;
+  border: 1px solid var(--mm-border);
+  border-radius: 16px;
+  background: #ffffff;
+  box-shadow: 0 6px 16px rgba(30, 58, 138, 0.055);
+  transition: box-shadow 160ms ease;
+}
+
+.branch:hover {
+  box-shadow: 0 10px 22px rgba(30, 58, 138, 0.09);
+}
+
+/* 每列左侧的竖向主干：贯穿本分支并伸到下一行的间隔里；末项在分支标题处收口。 */
+.branch::before {
+  content: "";
+  position: absolute;
+  left: calc(-1 * var(--mm-elbow-w));
+  top: 0;
+  bottom: calc(-1 * var(--mm-row-gap));
+  width: 2px;
+  border-radius: 2px;
+  background: var(--mm-line);
+}
+
+.branchTopRow::before {
+  top: calc(-1 * var(--mm-drop));
+}
+
+.branchColumnLast::before {
+  bottom: auto;
+  height: var(--mm-elbow);
+}
+
+.branchColumnLast.branchTopRow::before {
+  height: calc(var(--mm-elbow) + var(--mm-drop));
+}
+
+/* 主干到分支卡的彩色横线（“挂”在分支标题高度）。 */
+.branch::after {
+  content: "";
+  position: absolute;
+  left: calc(-1 * var(--mm-elbow-w));
+  top: calc(var(--mm-elbow) - 1px);
+  width: var(--mm-elbow-w);
+  height: 2px;
+  border-radius: 2px;
+  background: var(--mm-color);
+}
+
+/* ---------- 分支卡：标题按钮 + 要点 ---------- */
+
+.branchHeading {
+  margin: 0;
+  font: inherit;
+}
+
+.branchToggle {
+  display: flex;
+  width: 100%;
+  align-items: center;
+  gap: 9px;
+  padding: 11px 12px;
+  border: 0;
+  border-radius: 15px;
+  background: linear-gradient(120deg, var(--mm-soft) 0%, #ffffff 88%);
+  color: var(--mm-ink);
+  font-family: inherit;
+  font-size: 14px;
+  font-weight: 650;
+  line-height: 1.45;
+  text-align: left;
+  cursor: pointer;
+  transition: background 150ms ease, box-shadow 150ms ease;
+}
+
+.branchToggleOpen {
+  border-radius: 15px 15px 0 0;
+}
+
+.branchToggle:hover {
+  background: linear-gradient(120deg, var(--mm-soft) 0%, #ffffff 70%);
+  box-shadow: inset 0 -2px 0 var(--mm-border);
+}
+
+.branchToggle:focus-visible {
+  outline: 2px solid var(--mm-color);
+  outline-offset: -3px;
+}
+
+.branchIndex {
+  display: inline-grid;
+  flex: 0 0 auto;
+  place-items: center;
+  width: 28px;
+  height: 28px;
+  border-radius: 10px;
+  background: var(--mm-color);
+  color: #ffffff;
+  font-size: 11px;
+  font-weight: 700;
+  letter-spacing: 0.02em;
+  box-shadow: 0 4px 9px rgba(15, 23, 42, 0.12);
+}
+
+.branchLabel {
+  flex: 1 1 auto;
+  min-width: 0;
+  overflow-wrap: anywhere;
+}
+
+.branchCount {
+  flex: 0 0 auto;
+  padding: 1px 7px;
+  border: 1px solid var(--mm-border);
+  border-radius: 999px;
+  background: rgba(255, 255, 255, 0.82);
+  color: var(--mm-ink);
+  font-size: 10px;
+  font-weight: 600;
+  line-height: 1.7;
+  white-space: nowrap;
+}
+
+.chevron {
+  flex: 0 0 auto;
+  color: var(--mm-color);
+  transform: rotate(-90deg);
+  transition: transform 180ms ease;
+}
+
+.chevronOpen {
+  transform: rotate(0deg);
+}
+
+.branchBody {
+  padding: 3px 14px 14px;
+  border-top: 1px dashed var(--mm-border);
+}
+
+.branchBody[hidden] {
+  display: none;
+}
+
+.points {
+  display: grid;
+  gap: var(--mm-point-gap);
+  margin: 0;
+  padding: 10px 0 0;
+  list-style: none;
+}
+
+.point {
+  position: relative;
+  padding-left: 19px;
+  color: var(--color-ink-soft, #4c5d78);
+  font-size: 13px;
+  line-height: 1.85;
+  overflow-wrap: anywhere;
+}
+
+.point::before {
+  content: "";
+  position: absolute;
+  left: 1px;
+  top: calc(0.9em - 3.5px);
+  width: 7px;
+  height: 7px;
+  border-radius: 50%;
+  background: var(--mm-color);
+  box-shadow: 0 0 0 3px var(--mm-soft);
+  z-index: 1;
+}
+
+/* 同一分支要点之间的细连接线：把“要点”也串成一条知识链。 */
+.point::after {
+  content: "";
+  position: absolute;
+  left: 4px;
+  top: 0.9em;
+  bottom: calc(-1 * var(--mm-point-gap) - 0.9em);
+  width: 1px;
+  background: var(--mm-border);
+  z-index: 0;
+}
+
+.point:last-child::after {
+  display: none;
+}
+
+/* ---------- 无导图时的友好提示 ---------- */
+
+.empty {
+  display: flex;
+  align-items: flex-start;
+  gap: 12px;
+  padding: 20px 22px;
+  border: 1px dashed rgba(37, 99, 235, 0.28);
+  border-radius: 20px;
+  background: #f8fbff;
+  color: var(--color-ink-soft, #4c5d78);
+}
+
+.emptyIcon {
+  flex: 0 0 auto;
+  margin-top: 2px;
+  color: #2563eb;
+}
+
+.emptyTitle {
+  margin: 0 0 4px;
+  color: var(--color-pine-950, #172554);
+  font-size: 16px;
+  font-weight: 650;
+}
+
+.emptyText {
+  margin: 0;
+  font-size: 12px;
+  line-height: 1.8;
+}
+
+.emptyButton {
+  margin-top: 10px;
+  padding: 6px 12px;
+  border: 1px solid rgba(37, 99, 235, 0.25);
+  border-radius: 999px;
+  background: #ffffff;
+  color: var(--color-pine-800, #1d4ed8);
+  font-family: inherit;
+  font-size: 11.5px;
+  font-weight: 600;
+  line-height: 1.4;
+  cursor: pointer;
+  transition: background 150ms ease;
+}
+
+.emptyButton:hover {
+  background: #eff6ff;
+}
+
+.emptyButton:focus-visible {
+  outline: 2px solid #2563eb;
+  outline-offset: 2px;
+}
+
+/* ---------- 滚动定位：避让吸顶的站点头栏与阅读栏 ---------- */
+
+/* 641–1080px：顶部有吸顶站点头栏（约 50px），阅读栏吸顶于 top: 54px（高约 50px）。 */
+@media (max-width: 1080px) {
+  .pane {
+    scroll-margin-top: 112px;
+  }
+}
+
+/* ---------- 窄屏：单列、保持主干线连续 ---------- */
+
+@media (max-width: 820px) {
+  .wrap {
+    --mm-rail: 18px;
+    --mm-elbow-w: 11px;
+    --mm-col-gap: 28px;
+    --mm-row-gap: 16px;
+    --mm-drop: 16px;
+  }
+
+  .board {
+    padding: 16px 12px 18px;
+    border-radius: 20px;
+  }
+
+  .root {
+    padding: 15px 16px 14px;
+    border-radius: 17px;
+  }
+
+  .columns {
+    grid-template-columns: minmax(0, 1fr);
+    grid-auto-flow: row;
+    grid-template-rows: none;
+  }
+
+  .columns::after {
+    display: none;
+  }
+
+  /* 单列时只有第一个分支需要从横梁向下接；其余分支的竖线来自上一项的延伸。 */
+  .branchTopRow::before {
+    top: 0;
+  }
+
+  .branch:first-child::before {
+    top: calc(-1 * var(--mm-drop));
+  }
+
+  /* 单列时原“每列末项”不再收口（最后一项除外），保证竖线跨过行间隔。 */
+  .branchColumnLast:not(:last-child)::before {
+    bottom: calc(-1 * var(--mm-row-gap));
+    height: auto;
+  }
+
+  .branchToggle {
+    gap: 7px;
+    padding: 10px;
+    font-size: 13.5px;
+  }
+
+  .branchIndex {
+    width: 26px;
+    height: 26px;
+    border-radius: 9px;
+    font-size: 10.5px;
+  }
+
+  .branchBody {
+    padding: 2px 11px 12px;
+  }
+
+  .head {
+    padding: 0 2px;
+  }
+}
+
+/* ---------- 阅读区工具栏：窄屏时切换器单独占一行，避免与笔记 / PDF 按钮挤在一起 ---------- */
+
+@media (max-width: 640px) {
+  /* 窄屏阅读栏不再吸顶，仅避让吸顶的站点头栏（约 47px）。 */
+  .pane {
+    scroll-margin-top: 60px;
+  }
+
+  .viewSwitch {
+    order: 1;
+    flex: 1 1 100%;
+  }
+
+  .viewSwitchButton {
+    flex: 1 1 0;
+    padding: 7px 8px;
+    font-size: 12px;
+  }
+}
+
+@media (prefers-reduced-motion: reduce) {
+  .branch,
+  .branchToggle,
+  .chevron,
+  .expandAll,
+  .emptyButton,
+  .viewSwitchButton {
+    transition: none;
+  }
+}

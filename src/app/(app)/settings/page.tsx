@@ -9,6 +9,7 @@ import {
   Eye,
   EyeOff,
   KeyRound,
+  RefreshCw,
   RotateCcw,
   Save,
   ShieldCheck,
@@ -42,11 +43,15 @@ import {
 import {
   AI_CONFIG_STORAGE_KEY,
   clearAIConfig,
+  fetchAvailableModels,
   getAIConfigStatus,
+  readAIConfig,
   saveAIConfig,
   type AIClientConfigStatus,
+  type AvailableModelsResult,
 } from "@/lib/client-ai";
 import { formatZhDateTime } from "@/lib/study";
+import styles from "./ai-models.module.css";
 
 type Feedback = { tone: "success" | "error"; text: string };
 type BackupPreview = {
@@ -136,8 +141,12 @@ export default function SettingsPage() {
   const [saving, setSaving] = useState(false);
   const [clearing, setClearing] = useState(false);
   const [feedback, setFeedback] = useState<Feedback | null>(null);
+  const [modelsLoading, setModelsLoading] = useState(false);
+  const [availableModels, setAvailableModels] = useState<AvailableModelsResult | null>(null);
+  const [modelsError, setModelsError] = useState("");
   const router = useRouter();
   const backupFileRef = useRef<HTMLInputElement | null>(null);
+  const detectSeqRef = useRef(0);
   const [backupPreview, setBackupPreview] = useState<BackupPreview | null>(null);
   const [backupAck, setBackupAck] = useState(false);
   const [backupBusy, setBackupBusy] = useState<"export" | "restore" | null>(null);
@@ -152,6 +161,21 @@ export default function SettingsPage() {
     setProvider(next.provider);
     setLoading(false);
   }, []);
+
+  useEffect(() => {
+    return () => {
+      // 页面卸载后丢弃仍在进行的模型检测结果，避免对已卸载组件写入状态。
+      detectSeqRef.current += 1;
+    };
+  }, []);
+
+  /** 使正在进行的模型检测结果失效，并清空列表与错误；Base URL 改动或清除配置时调用。 */
+  function invalidateModelDetection() {
+    detectSeqRef.current += 1;
+    setModelsLoading(false);
+    setAvailableModels(null);
+    setModelsError("");
+  }
 
   /** 重新读取当前浏览器的 AI 配置并同步表单；配置只存在 localStorage，不需要请求服务端。 */
   function refreshStatus(): AIClientConfigStatus {
@@ -169,14 +193,54 @@ export default function SettingsPage() {
     const preset = AI_PROVIDER_PRESETS.find((item) => item.id === id);
     // 自定义预设不改动当前地址与模型，方便在已有配置上继续编辑。
     if (preset && preset.id !== "custom") {
+      invalidateModelDetection();
       setBaseUrl(preset.baseUrl);
       setModel(preset.model);
     }
   }
 
   function handleBaseUrlChange(value: string) {
+    // 可用模型列表属于某个具体的 Base URL，地址变化后旧列表不再可信。
+    invalidateModelDetection();
     setBaseUrl(value);
     setProvider(presetIdForBaseUrl(value));
+  }
+
+  /**
+   * 检测当前 Base URL 下的可用模型：输入框有 Key 用输入的，留空则用浏览器中已保存的 Key，
+   * 两者都没有时提示先填写。只读取列表并展示，不保存配置、不改动已保存的 Key。
+   */
+  async function handleDetectModels() {
+    if (modelsLoading || saving || clearing || loading) return;
+    const seq = ++detectSeqRef.current;
+    setModelsError("");
+    setAvailableModels(null);
+
+    let keyForDetection = apiKey.trim() ? apiKey : "";
+    if (!keyForDetection) {
+      keyForDetection = readAIConfig()?.apiKey ?? "";
+    }
+    if (!keyForDetection) {
+      setModelsError("请先填写 API Key，再检测可用模型。");
+      return;
+    }
+
+    setModelsLoading(true);
+    try {
+      const result = await fetchAvailableModels({ baseUrl, apiKey: keyForDetection });
+      if (seq !== detectSeqRef.current) return;
+      setAvailableModels(result);
+    } catch (error) {
+      if (seq !== detectSeqRef.current) return;
+      setAvailableModels(null);
+      setModelsError(
+        error instanceof Error
+          ? error.message
+          : "检测可用模型失败，请稍后重试，或继续手动填写模型名称。",
+      );
+    } finally {
+      if (seq === detectSeqRef.current) setModelsLoading(false);
+    }
   }
 
   function showError(message: string) {
@@ -231,6 +295,7 @@ export default function SettingsPage() {
     setClearing(true);
     try {
       clearAIConfig();
+      invalidateModelDetection();
       setApiKey("");
       setShowKey(false);
       refreshStatus();
@@ -263,7 +328,7 @@ export default function SettingsPage() {
     setBackupError("");
     setBackupSuccess("");
     try {
-      // 纯静态模式：浏览器用当前登录会话（JWT + RLS）读取 11 张表并生成与旧接口一致的 JSON 文本。
+      // 纯静态模式：浏览器用当前登录会话（JWT + RLS）读取 12 张表并生成与旧接口一致的 JSON 文本。
       const exported = await exportLearningBackup();
       const blob = new Blob([exported.json], { type: "application/json; charset=utf-8" });
       const filename = exported.filename;
@@ -475,9 +540,64 @@ export default function SettingsPage() {
                 disabled={busy || loading}
                 aria-describedby="ai-model-hint"
               />
+              <div className={styles.detectRow}>
+                <button
+                  type="button"
+                  className="btn btn-secondary btn-sm"
+                  onClick={handleDetectModels}
+                  disabled={busy || loading || modelsLoading}
+                  aria-busy={modelsLoading}
+                  aria-describedby="ai-model-detect-hint"
+                >
+                  <RefreshCw
+                    size={14}
+                    aria-hidden="true"
+                    className={modelsLoading ? styles.spin : undefined}
+                  />
+                  {modelsLoading ? "正在检测…" : "检测可用模型"}
+                </button>
+                <span className={styles.detectHint} id="ai-model-detect-hint">
+                  使用当前 Base URL 与 API Key 读取服务商的 /models 列表（Key 留空时使用已保存的 Key）；
+                  只读取列表，不会自动保存配置。
+                </span>
+              </div>
               <p className="hint" id="ai-model-hint">
                 长度 1–120 个字符，不能包含换行；具体模型 ID 以服务商文档或控制台为准。
               </p>
+              {modelsError ? (
+                <div className={styles.modelError} role="alert">
+                  {modelsError}
+                </div>
+              ) : null}
+              {availableModels ? (
+                <div className={styles.modelResults} role="region" aria-label="检测到的可用模型">
+                  <div className={styles.modelResultsHead}>
+                    <strong aria-live="polite">检测到 {availableModels.total} 个可用模型</strong>
+                    <span className={styles.modelResultsHint}>
+                      {availableModels.truncated
+                        ? `仅显示前 ${availableModels.models.length} 个；点击即可填入上方“模型”输入框。`
+                        : "点击即可填入上方“模型”输入框，也可以继续手动填写。"}
+                    </span>
+                  </div>
+                  <div className={styles.modelGrid} role="group" aria-label="可选模型">
+                    {availableModels.models.map((id) => (
+                      <button
+                        key={id}
+                        type="button"
+                        className={styles.modelChip}
+                        aria-pressed={model.trim() === id}
+                        title={`填入模型 ${id}`}
+                        onClick={() => setModel(id)}
+                      >
+                        {id}
+                      </button>
+                    ))}
+                  </div>
+                  <p className={styles.modelFootnote}>
+                    填入后仍需点击“保存到当前浏览器”才会生效；检测不会修改已保存的配置或 API Key。
+                  </p>
+                </div>
+              ) : null}
             </div>
 
             <div className="field">
@@ -718,7 +838,7 @@ export default function SettingsPage() {
 
             <Notice className="settings-feedback" tone="neutral">
               导入会覆盖当前账号的学习数据（含记录 ID 与关联关系），建议先导出当前备份。备份中的 user_id / owner_id
-              会被忽略，所有记录一律归属当前登录账号；其它 10 张表通过当前账号的 RLS 权限写入，文献打卡通过受控数据库函数整表恢复。
+              会被忽略，所有记录一律归属当前登录账号；其它 {BACKUP_TABLES.length - 1} 张表通过当前账号的 RLS 权限写入，文献打卡通过受控数据库函数整表恢复。
               AI 服务配置（API Key、Base URL、模型）与登录状态不会被修改。
             </Notice>
 

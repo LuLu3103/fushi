@@ -1,7 +1,9 @@
 import { afterEach, beforeEach, describe, expect, it, vi } from "vitest";
 import { AIServiceError } from "../src/lib/ai";
 import {
+  abandonMockSession,
   createMockSession,
+  deleteMockSession,
   isMockAIConfigMissing,
   loadMockSession,
   performMockAction,
@@ -47,11 +49,14 @@ type DbOp = { table: string; kind: string; payload?: unknown; filters: Filter[] 
  * eq 条件、order 排序、maybeSingle 与 thenable，并按条件真实更新行，
  * 用来验证“成功才写库”、条件更新与状态推进（不访问网络）。
  */
-function createFakeSupabase(initial: {
-  mock_sessions?: Row[];
-  mock_session_questions?: Row[];
-  interview_questions?: Row[];
-}) {
+function createFakeSupabase(
+  initial: {
+    mock_sessions?: Row[];
+    mock_session_questions?: Row[];
+    interview_questions?: Row[];
+  },
+  options: { failDelete?: unknown; failUpdate?: unknown } = {},
+) {
   const tables: Record<string, Row[]> = {
     mock_sessions: (initial.mock_sessions ?? []).map((row) => ({ ...row })),
     mock_session_questions: (initial.mock_session_questions ?? []).map((row) => ({ ...row })),
@@ -92,13 +97,22 @@ function createFakeSupabase(initial: {
         return { data: inserted, error: null };
       }
       if (kind === "update") {
+        if (options.failUpdate) return { data: null, error: options.failUpdate };
         const targets = matching();
         for (const row of targets) Object.assign(row, payload as Row);
         return { data: targets, error: null };
       }
-      const kept = rows.filter((row) => !filters.every(([column, value]) => row[column] === value));
-      tables[table] = kept;
-      return { data: null, error: null };
+      if (options.failDelete) return { data: null, error: options.failDelete };
+      const removed = matching();
+      tables[table] = rows.filter((row) => !removed.includes(row));
+      // 模拟外键 ON DELETE CASCADE：删除场次时一并清理其题目。
+      if (table === "mock_sessions" && tables.mock_session_questions) {
+        const removedIds = new Set(removed.map((row) => row.id));
+        tables.mock_session_questions = tables.mock_session_questions.filter(
+          (row) => !removedIds.has(row.session_id),
+        );
+      }
+      return { data: removed, error: null };
     };
 
     const cloneData = (data: unknown) =>
@@ -132,6 +146,7 @@ function createFakeSupabase(initial: {
       },
       async maybeSingle() {
         const result = execute();
+        if (result.error) return { data: null, error: result.error };
         const data = Array.isArray(result.data) ? (result.data as Row[]) : [];
         return { data: data.length ? { ...data[0] } : null, error: null };
       },
@@ -139,7 +154,7 @@ function createFakeSupabase(initial: {
         return Promise.resolve()
           .then(() => {
             const result = execute();
-            return { data: cloneData(result.data), error: null };
+            return { data: cloneData(result.data), error: result.error };
           })
           .then(resolve, reject);
       },
@@ -150,12 +165,15 @@ function createFakeSupabase(initial: {
   return { supabase: { auth: { getUser }, from }, tables, ops };
 }
 
-function setup(initial: {
-  mock_sessions?: Row[];
-  mock_session_questions?: Row[];
-  interview_questions?: Row[];
-}) {
-  const db = createFakeSupabase(initial);
+function setup(
+  initial: {
+    mock_sessions?: Row[];
+    mock_session_questions?: Row[];
+    interview_questions?: Row[];
+  },
+  options: { failDelete?: unknown; failUpdate?: unknown } = {},
+) {
+  const db = createFakeSupabase(initial, options);
   mocks.createClient.mockReturnValue(db.supabase);
   return db;
 }
@@ -627,5 +645,194 @@ describe("mock-client 推进场次", () => {
     await expect(
       performMockAction({ action: "advance", sessionQuestionId: QUESTION_ID }),
     ).rejects.toThrow("这场模拟面试已经结束，可直接查看复盘。");
+  });
+});
+
+describe("mock-client 终止模拟", () => {
+  it("仅本人进行中的场次可终止：写 abandoned、completed_at 与当前 total_seconds，不标 completed", async () => {
+    const db = setup({
+      mock_sessions: [sessionRow()],
+      mock_session_questions: [questionRow()],
+    });
+
+    const updated = await abandonMockSession(SESSION_ID);
+    expect(updated).toMatchObject({
+      id: SESSION_ID,
+      status: "abandoned",
+      completed_at: NOW,
+      total_seconds: 5,
+      current_position: 0,
+    });
+    expect(updated.status).not.toBe("completed");
+    expect(db.tables.mock_sessions[0]).toMatchObject({
+      status: "abandoned",
+      completed_at: NOW,
+      total_seconds: 5,
+    });
+    // 题目进度原样保留，不伪造完成
+    expect(db.tables.mock_session_questions[0]).toMatchObject({ phase: "main_answering" });
+
+    const updates = db.ops.filter((op) => op.kind === "update");
+    expect(updates).toHaveLength(1);
+    expect(updates[0].table).toBe("mock_sessions");
+    expect(updates[0].payload).toEqual({ status: "abandoned", completed_at: NOW, total_seconds: 5 });
+    expect(updates[0].filters).toEqual(
+      expect.arrayContaining([
+        ["id", SESSION_ID],
+        ["user_id", USER_ID],
+        ["status", "in_progress"],
+      ]),
+    );
+  });
+
+  it("非本人、不存在或非法 id 的场次不能终止，也不发更新", async () => {
+    const otherDb = setup({
+      mock_sessions: [sessionRow({ user_id: "other-user" })],
+    });
+    await expect(abandonMockSession(SESSION_ID)).rejects.toMatchObject({
+      name: "MockClientError",
+      code: "not_found",
+    });
+    expect(otherDb.tables.mock_sessions[0].status).toBe("in_progress");
+    expect(otherDb.ops.filter((op) => op.kind === "update")).toHaveLength(0);
+
+    const missingDb = setup({});
+    await expect(abandonMockSession(SESSION_ID)).rejects.toThrow("没有找到这场模拟面试");
+    expect(writes(missingDb)).toHaveLength(0);
+
+    mocks.createClient.mockClear();
+    await expect(abandonMockSession("not-a-uuid")).rejects.toThrow("模拟场次链接不正确");
+    await expect(abandonMockSession("   ")).rejects.toThrow("缺少模拟场次。");
+    expect(mocks.createClient).not.toHaveBeenCalled();
+  });
+
+  it("已完成或已终止的场次拒绝再次终止，原状态与用时不被覆盖", async () => {
+    const completedDb = setup({
+      mock_sessions: [
+        sessionRow({ status: "completed", completed_at: "2026-12-27T00:00:03.000Z", total_seconds: 3 }),
+      ],
+    });
+    await expect(abandonMockSession(SESSION_ID)).rejects.toThrow("这场模拟已经结束，不能再次终止。");
+    expect(completedDb.tables.mock_sessions[0]).toMatchObject({
+      status: "completed",
+      completed_at: "2026-12-27T00:00:03.000Z",
+      total_seconds: 3,
+    });
+    expect(writes(completedDb)).toHaveLength(0);
+
+    const abandonedDb = setup({
+      mock_sessions: [
+        sessionRow({ status: "abandoned", completed_at: "2026-12-27T00:00:02.000Z", total_seconds: 2 }),
+      ],
+    });
+    await expect(abandonMockSession(SESSION_ID)).rejects.toThrow("这场模拟已经结束，不能再次终止。");
+    expect(abandonedDb.tables.mock_sessions[0]).toMatchObject({
+      status: "abandoned",
+      completed_at: "2026-12-27T00:00:02.000Z",
+      total_seconds: 2,
+    });
+    expect(writes(abandonedDb)).toHaveLength(0);
+  });
+
+  it("终止时权限/RLS 拒绝给出可展示的提示，且不改变场次", async () => {
+    const db = setup(
+      { mock_sessions: [sessionRow()] },
+      { failUpdate: { code: "42501", message: "new row violates row-level security policy for table mock_sessions" } },
+    );
+    await expect(abandonMockSession(SESSION_ID)).rejects.toThrow("没有权限终止这场模拟面试");
+    expect(db.tables.mock_sessions[0].status).toBe("in_progress");
+  });
+
+  it("已终止的场次不能用 advance 标为 completed", async () => {
+    const db = setup({
+      mock_sessions: [
+        sessionRow({
+          status: "abandoned",
+          current_position: 2,
+          question_count: 3,
+          completed_at: NOW,
+          total_seconds: 5,
+        }),
+      ],
+      mock_session_questions: [questionRow({ position: 2, phase: "completed", phase_started_at: null })],
+    });
+    await expect(
+      performMockAction({ action: "advance", sessionQuestionId: QUESTION_ID }),
+    ).rejects.toThrow("这场模拟面试已终止，无法继续作答。");
+    expect(db.tables.mock_sessions[0].status).toBe("abandoned");
+    expect(writes(db)).toHaveLength(0);
+  });
+});
+
+describe("mock-client 删除记录", () => {
+  const OTHER_SESSION_ID = "55555555-5555-4555-8555-555555555555";
+  const OTHER_QUESTION_ID = "66666666-6666-4666-8666-666666666666";
+
+  it("删除本人场次并通过外键级联清理题目，不触碰他人记录", async () => {
+    const db = setup({
+      mock_sessions: [
+        sessionRow(),
+        sessionRow({ id: OTHER_SESSION_ID, user_id: "other-user", started_at: "2026-12-26T00:00:00.000Z" }),
+      ],
+      mock_session_questions: [
+        questionRow(),
+        questionRow({ id: OTHER_QUESTION_ID, session_id: OTHER_SESSION_ID, user_id: "other-user" }),
+      ],
+    });
+
+    await expect(deleteMockSession(SESSION_ID)).resolves.toBeUndefined();
+
+    expect(db.tables.mock_sessions.map((row) => row.id)).toEqual([OTHER_SESSION_ID]);
+    expect(db.tables.mock_session_questions.map((row) => row.id)).toEqual([OTHER_QUESTION_ID]);
+    const deletes = db.ops.filter((item) => item.kind === "delete");
+    expect(deletes).toHaveLength(1);
+    expect(deletes[0].table).toBe("mock_sessions");
+    expect(deletes[0].filters).toEqual([
+      ["id", SESSION_ID],
+      ["user_id", USER_ID],
+    ]);
+    expect(db.ops.filter((item) => item.kind === "update")).toHaveLength(0);
+  });
+
+  it("不属于本人或不存在的场次删除失败并给出提示，他人记录不受影响", async () => {
+    const db = setup({
+      mock_sessions: [sessionRow({ user_id: "other-user" })],
+    });
+    await expect(deleteMockSession(SESSION_ID)).rejects.toMatchObject({
+      name: "MockClientError",
+      code: "not_found",
+    });
+    await expect(deleteMockSession(SESSION_ID)).rejects.toThrow("没有找到这条模拟面试记录");
+    expect(db.tables.mock_sessions).toHaveLength(1);
+    expect(db.tables.mock_sessions[0].user_id).toBe("other-user");
+    expect(db.ops.filter((op) => op.kind === "delete")).toHaveLength(2);
+    expect(db.ops.filter((op) => op.kind === "update")).toHaveLength(0);
+  });
+
+  it("已删除/缺失的记录再次删除会提示，不残留题目", async () => {
+    const db = setup({
+      mock_sessions: [sessionRow()],
+      mock_session_questions: [questionRow()],
+    });
+    await deleteMockSession(SESSION_ID);
+    await expect(deleteMockSession(SESSION_ID)).rejects.toThrow("没有找到这条模拟面试记录");
+    expect(db.tables.mock_sessions).toHaveLength(0);
+    expect(db.tables.mock_session_questions).toHaveLength(0);
+  });
+
+  it("RLS/权限错误会转成中文提示，记录保留", async () => {
+    const db = setup(
+      { mock_sessions: [sessionRow()] },
+      { failDelete: { code: "42501", message: "permission denied for table mock_sessions" } },
+    );
+    await expect(deleteMockSession(SESSION_ID)).rejects.toThrow("没有权限删除这条模拟面试记录");
+    expect(db.tables.mock_sessions).toHaveLength(1);
+  });
+
+  it("非法 id 不发请求、不删库", async () => {
+    mocks.createClient.mockClear();
+    await expect(deleteMockSession("not-a-uuid")).rejects.toThrow("模拟场次链接不正确");
+    await expect(deleteMockSession("")).rejects.toThrow("缺少模拟场次。");
+    expect(mocks.createClient).not.toHaveBeenCalled();
   });
 });

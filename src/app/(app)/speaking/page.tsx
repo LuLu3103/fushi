@@ -6,6 +6,7 @@ import { ArrowUpRight, BookmarkPlus, Check, Mic, Send, Sparkles } from "lucide-r
 import ExpressionModal, { type ExpressionSource } from "@/components/ExpressionModal";
 import Modal from "@/components/Modal";
 import SpeakingFeedbackView, { ReferenceAnswerBlock } from "@/components/SpeakingFeedbackView";
+import SpeakingTimer from "@/components/SpeakingTimer";
 import { notifyToast } from "@/components/ToastHost";
 import { EmptyState, InlineError, LoadingBlock, PageHeader, Spinner } from "@/components/ui";
 import { createClient } from "@/lib/supabase/client";
@@ -168,6 +169,12 @@ export default function SpeakingPage() {
           练习记录 <span>{attempts.length} 次</span>
         </button>
       </div>
+
+      {tab === "practice" && !loading ? (
+        <SpeakingTimer
+          selectedQuestion={selected ? { id: selected.id, question: selected.question } : null}
+        />
+      ) : null}
 
       {loading ? (
         <div className="panel">

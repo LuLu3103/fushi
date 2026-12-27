@@ -7,6 +7,7 @@ import {
   ArrowLeft,
   ArrowRight,
   Check,
+  CircleStop,
   Clock,
   Flame,
   Heart,
@@ -25,6 +26,7 @@ import {
 } from "@/lib/constants";
 import { mockReviewHref } from "@/lib/mock-flow";
 import {
+  abandonMockSession,
   isMockAIConfigMissing,
   loadMockSession,
   performMockAction,
@@ -69,6 +71,7 @@ function MockSessionRoom() {
   const [error, setError] = useState("");
   const [actionError, setActionError] = useState("");
   const [actionNeedsSettings, setActionNeedsSettings] = useState(false);
+  const [terminateError, setTerminateError] = useState("");
   const [busyAction, setBusyAction] = useState<string | null>(null);
   const [now, setNow] = useState<number>(() => Date.now());
   const [answerText, setAnswerText] = useState("");
@@ -92,6 +95,7 @@ function MockSessionRoom() {
         setError("");
         setActionError("");
         setActionNeedsSettings(false);
+        setTerminateError("");
       } catch (err) {
         setError(messageOf(err));
       } finally {
@@ -106,9 +110,11 @@ function MockSessionRoom() {
   }, [refresh]);
 
   useEffect(() => {
+    if (session?.status !== "in_progress") return;
+    setNow(Date.now());
     const timer = window.setInterval(() => setNow(Date.now()), 250);
     return () => window.clearInterval(timer);
-  }, []);
+  }, [session?.status]);
 
   useEffect(() => {
     const syncAIStatus = () => setAiConfigured(getAIConfigStatus().configured);
@@ -130,6 +136,7 @@ function MockSessionRoom() {
     setAnswerText("");
     setActionError("");
     setActionNeedsSettings(false);
+    setTerminateError("");
     if (current?.id) window.scrollTo({ top: 0, behavior: "smooth" });
   }, [current?.id]);
 
@@ -209,6 +216,31 @@ function MockSessionRoom() {
     }
   }
 
+  async function terminateSession() {
+    if (!session || session.status !== "in_progress" || busyRef.current) return;
+    const confirmed = window.confirm(
+      "确定终止这场模拟面试吗？\n\n终止后本场会标记为“已终止”，计时停止，不能再继续作答，也不会生成复盘。已保存的题目与回答会保留，你可以在历史记录中删除本场。",
+    );
+    if (!confirmed) return;
+    busyRef.current = true;
+    setBusyAction("abandon");
+    setTerminateError("");
+    setActionError("");
+    setActionNeedsSettings(false);
+    try {
+      const updated = await abandonMockSession(session.id);
+      // 状态变为 abandoned 后页面渲染“已终止”，计时 effect 随 status 变化自动停止。
+      setSession(updated);
+      setAnswerText("");
+      setNow(Date.now());
+    } catch (err) {
+      setTerminateError(messageOf(err));
+    } finally {
+      busyRef.current = false;
+      setBusyAction(null);
+    }
+  }
+
   function renderLegacyAnswer(text: string) {
     return text.split(/\n{2,}/).filter(Boolean).map((part, idx) => (
       <p key={idx} style={{ whiteSpace: "pre-wrap" }}>
@@ -253,11 +285,18 @@ function MockSessionRoom() {
   if (session.status === "abandoned") {
     return (
       <>
-        <PageHeader kicker="MOCK ROOM · 模拟面试" title="这一场已经结束。" />
+        <PageHeader
+          kicker="MOCK ROOM · 模拟面试"
+          title="本场模拟已终止。"
+          description="已终止的模拟不会进入复盘。你可以回到历史记录删除本场，或重新开始一场。"
+        />
         <div className="panel" style={{ padding: 24 }}>
-          <p className="muted-text">这场模拟已标记为放弃，无法继续作答。可以回到模拟首页开启新的一场。</p>
-          <Link href="/interview/mock" className="btn btn-primary btn-sm" style={{ marginTop: 14 }}>
-            回到模拟首页
+          <p className="muted-text">
+            这场模拟已标记为“已终止”，计时已停止，不能继续作答，也不会生成复盘；已保存的题目与回答仍然保留
+            {session.total_seconds != null ? `，本场用时 ${formatDuration(session.total_seconds)}` : ""}。
+          </p>
+          <Link href="/interview/mock/" className="btn btn-primary btn-sm" style={{ marginTop: 14 }}>
+            回到历史记录
           </Link>
         </div>
       </>
@@ -276,6 +315,7 @@ function MockSessionRoom() {
   }
 
   const submitting = busyAction === "submit_main" || busyAction === "submit_followup";
+  const terminating = busyAction === "abandon";
   const canRetrySubmit =
     !actionNeedsSettings &&
     (phase === "main_answering" || phase === "followup_answering") &&
@@ -288,11 +328,36 @@ function MockSessionRoom() {
         title="像在考场一样，把思路说清楚。"
         description="时间会一直走，但不会替你做决定。超时只会提醒，不会自动结束；把每一问答成自己的话。"
         actions={
-          <Link href="/interview/mock" className="btn btn-secondary btn-sm">
-            <ArrowLeft size={14} /> 暂时离开 · 计时继续
-          </Link>
+          <>
+            {session.status === "in_progress" ? (
+              <button
+                type="button"
+                className="btn btn-danger btn-sm"
+                onClick={terminateSession}
+                disabled={busyAction !== null}
+                title="终止后本场不能继续作答，也不会生成复盘"
+              >
+                {terminating ? <Spinner /> : <CircleStop size={14} />}
+                {terminating ? "正在终止…" : "终止模拟"}
+              </button>
+            ) : null}
+            <Link href="/interview/mock/" className="btn btn-secondary btn-sm">
+              <ArrowLeft size={14} /> 暂时离开 · 计时继续
+            </Link>
+          </>
         }
       />
+
+      {terminateError ? (
+        <div style={{ marginBottom: 14 }}>
+          <Notice tone="error">
+            <div role="alert">
+              <strong>终止模拟失败：</strong>
+              {terminateError}
+            </div>
+          </Notice>
+        </div>
+      ) : null}
 
       {aiConfigured === false ? (
         <div style={{ marginBottom: 14 }}>
@@ -458,12 +523,12 @@ function MockSessionRoom() {
                       ? "像口述一样，把思路写下来：先给判断，再给依据，最后说明边界…"
                       : "直接回应这道追问。如果暂时不确定，也可以说明你的推理与需要查证的部分…"
                   }
-                  disabled={submitting}
+                  disabled={submitting || terminating}
                   autoFocus
                 />
                 <div className="mock-answer-actions">
                   <span>{submitting ? "AI 正在阅读你的回答，并准备下一轮反馈…" : "提交后会生成反馈；同一题最多 3 轮追问。"}</span>
-                  <button type="button" className="btn btn-primary" onClick={submitAnswer} disabled={submitting || !answerText.trim()}>
+                  <button type="button" className="btn btn-primary" onClick={submitAnswer} disabled={submitting || terminating || !answerText.trim()}>
                     {submitting ? <Spinner /> : <Send size={15} />}
                     {submitting ? "正在生成反馈…" : "提交回答"}
                   </button>
@@ -559,6 +624,7 @@ function MockSessionRoom() {
               <li>每道主答后进入 <b>3 轮追问</b>，每轮都单独保存。</li>
               <li>先点“开始作答”再输入，思考与作答分开计时。</li>
               <li>如暂时离开，本场计时继续；回来可接着作答（按当前浏览器时间计算）。</li>
+              <li>中途不想继续时可以“终止模拟”；终止后计时停止、不能继续作答，也不会生成复盘。</li>
             </ul>
           </section>
         </aside>

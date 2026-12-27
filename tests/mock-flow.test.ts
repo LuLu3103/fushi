@@ -8,7 +8,10 @@ import {
   isLastMockQuestion,
   isMockSessionId,
   mockReviewHref,
+  mockSessionHistoryAction,
   mockSessionHref,
+  mockSessionStatusLabel,
+  mockSessionStatusTone,
   parseMockMode,
   parseMockQuestionCount,
   pickRandomQuestions,
@@ -125,5 +128,23 @@ describe("mock-flow 静态路由", () => {
     expect(isMockSessionId("")).toBe(false);
     expect(isMockSessionId("not-a-uuid")).toBe(false);
     expect(isMockSessionId(null)).toBe(false);
+  });
+});
+
+describe("mock-flow 场次状态与历史动作", () => {
+  it("状态标签：进行中 / 已完成 / 已终止", () => {
+    expect(mockSessionStatusLabel("in_progress")).toBe("进行中");
+    expect(mockSessionStatusLabel("completed")).toBe("已完成");
+    expect(mockSessionStatusLabel("abandoned")).toBe("已终止");
+    expect(mockSessionStatusTone("in_progress")).toBe("progress");
+    expect(mockSessionStatusTone("completed")).toBe("completed");
+    expect(mockSessionStatusTone("abandoned")).toBe("abandoned");
+  });
+
+  it("历史动作：仅进行中可继续、仅已完成可复盘、已终止不进入考场/复盘", () => {
+    expect(mockSessionHistoryAction("in_progress")).toBe("continue");
+    expect(mockSessionHistoryAction("completed")).toBe("review");
+    expect(mockSessionHistoryAction("abandoned")).toBe("none");
+    expect(mockSessionHistoryAction("unknown")).toBe("none");
   });
 });

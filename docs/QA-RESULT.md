@@ -272,3 +272,91 @@
 - 线上验证：首页 `https://lulu3103.github.io/fushi/` 与登录页 `https://lulu3103.github.io/fushi/login/` 均返回 HTTP **200**；HTML 标题分别为“复试备考系统”和“登录 · 复试备考系统”。
 - 静态资源：首页与登录页引用的 **12 个不重复关键静态资源**（10 个 JS + 2 个 CSS）全部返回 HTTP 200，URL 均以 `/fushi/_next/` 开头。
 - 本节为首次部署后的状态更新，取代上文 2026-12-27 静态验收时点“未 push、未部署”和“GitHub Pages 实际部署未验证”的表述。本次仅验证公开静态页面与资源；真实外部 AI 服务商、线上登录后的完整业务流程与真实数据读写未在本轮重新验证。
+
+## 2026-12-27 迭代验收（思维导图/同伴排行榜/口语计时/模拟终止删除/模型检测/备份12表）
+
+- 基线：本地 `main` 提交 `6dce3bc`（已含 `f70d9a1` 文献排行榜、`e7fa810` 口语计时、`6e4a079` 思维导图、`765254e` 模拟终止/删除、`75e07c2` 模型检测、`6dce3bc` 备份纳入口语计时）；`npm run build` 已由主代理成功产出最新 `out/`（146 个文件）；3000 由 `node scripts/serve-static.mjs`（PID 37000）提供静态预览。本轮未改业务源码、未重新构建、未 push/部署。
+- 环境：Windows + 系统 Chrome `C:\Program Files\Google\Chrome\Application\chrome.exe` headless；Playwright 驱动真实浏览器，真实 Supabase（A/B 用 service role 创建，浏览器用公开匿名 key 登录）；临时文件放 `_qa_tmp2/`。未读取或输出 `.env.local` 密钥值。
+
+### 测试账号与隔离
+
+- 新建并确认邮箱：A `iter2a-my5nx0rv5439@example.org`（初始显示名“QA主A”）、B `iter2b-my5nx0rv5439@example.org`（“QA同伴B”），均 `email_confirm:true`。A、B 都用真实 `/login/` 表单登录成功并落到 `/dashboard/`。B 的今日 `literature_records` 由 admin 写入唯一标题/ID；A 的今日文献通过 UI 记录。
+- 真实账号（LuLu3103）只在排行榜中作为同伴出现，显示为“学习者eef0”（未设置 display_name 的回退名），仅昵称与统计；本轮未修改或删除其任何数据。
+
+### A. 账号与登录
+
+- A/B 创建成功（`email_confirmed_at` 均非空）；A 浏览器与 B 浏览器各自独立登录 `http://127.0.0.1:3000/login/`，均进入 `/dashboard/`，A 的 dashboard 可见“今日”内容。
+
+### B. 思维导图（A，`/textbook/`）
+
+- 默认知识卡视图：第一章“绪论”/“全章内容”，10 张知识卡；阅读视图切换组 `阅读视图切换` 中“知识卡” `aria-pressed=true`。
+- 点击“思维导图”：`aria-pressed` 切到思维导图；中心主题 `h3` 为“第一章 绪论”，overview 61 字（“阐述肿瘤的基本概念与良恶性区别……”）；6 个主分支，要点数 `[5,5,5,5,6,5]`（合计 31，均在 3–6 内），分支标题为“肿瘤基本概念、我国癌症流行趋势、肿瘤发生分子机制、临床肿瘤学发展历程、学科定位与综合诊疗、本科课程教学意义”。
+- 折叠第 1 支：`aria-expanded=false`、`aria-controls` 指向的正文 `hidden=true`、可见要点 5→0；再点：`aria-expanded=true`、可见要点恢复 5。
+- 切回“知识卡”：同一卡片 DOM 节点（`h3` 为“1. 肿瘤的定义”）仍 `isConnected=true` 且在视口内可见，10 张卡完整；导图区隐藏。说明卡片区是 `hidden` 而非卸载，高亮/闪卡/章节笔记等已挂载状态不被打断（A 本轮未另行创建高亮/笔记，验证的是 DOM 保留而非既有高亮数据）。
+- 再切到思维导图，经章节树点击“二 肿瘤流行病学”并选“第一节 肿瘤流行病学的概念”：URL 变为 `/textbook?section=ch-02-sec-01`；导图中心标题变为“第二章 肿瘤流行病学”、overview 变为“运用流行病学原理和方法……”，6 支、要点数 `[6,6,6,6,5,6]`；切回知识卡后显示该章 8 张卡且首卡可见（旧章节卡片节点已随章节切换替换，属预期）。
+- 390×844 视口（导图可见）：`documentElement.clientWidth=390`、`scrollWidth=390`、`body.scrollWidth=390`；导图区矩形 left=15、right=375、width=360，可见且无横向溢出。
+- AB 脚本全程 console error=0、pageerror=0。
+
+### C. 文献排行榜（`/literature/`）
+
+- 面板“打卡同伴 · 本月排行”初始 3 行：B“今日已打卡 / 本月 1 天 / 连续 1 天”（第 1）、A“今日未打卡 / 本月 0 天”（第 2）、真实账号“学习者eef0”（今日未打卡 / 本月 0 天）。`get_literature_leaderboard` RPC 返回 200，字段集合精确为 `{user_id, display_name, today_checked, month_checkins, is_self, current_streak}`；RPC JSON 与 UI 均不含 B 的文献标题、文献 ID、邮箱。
+- A 通过“记录今日文献”→ 填写题目 `QA-A-TITLE-my5nx0rv5439 文献`、ID `QA-A-ID-my5nx0rv5439` →“保存并打卡”：行变为“今日已打卡 / 本月 1 天 / 连续 1 天”（第 1）；RPC self `{today_checked:true, month_checkins:1, current_streak:1}`。
+- 面板“修改昵称”→ 输入 `QA-A-rv5439` →“保存昵称”：提示“昵称已更新，同伴们会看到新的称呼。”；行与 RPC 均显示新昵称，整页刷新后仍保持。B 的独立浏览器随后加载排行榜也能看到 `QA-A-rv5439`，自己行带“你”且显示“今日已打卡”；B 视角 UI 不含 B 的标题/ID/邮箱，也不含 A 的邮箱或文献标题。
+- A 在记录列表点删除（自定义弹窗，非 `window.confirm`）→“确认删除”：A 行变为“今日未打卡 / 本月 0 天”、连续天数标签消失；RPC self `{today_checked:false, month_checkins:0, current_streak:0}`；页面不再出现 A 的文献标题；`literature_records` 中 A 记录为 0。
+
+### D. 口语计时（A，`/speaking/`）
+
+- 计时面板存在；默认“跟当前题目”`aria-pressed=true`，绑定题目 `self-01`“Please introduce yourself briefly.”；题库存 24 题、当前题目与作答 textarea 均可见。
+- “开始计时”→ 约 2.3 秒时 `role=timer` 显示 `00:02`、徽标“计时中”→“结束并记录”：显示“上一次已记录：00:03”，记录列表出现“00:03 跟题练习 2026-12-27 17:48 删除 Please introduce yourself briefly.”。DB `speaking_timed_sessions` 新增 1 行：`question_id=self-01`、`question_snapshot=Please introduce yourself briefly.`（与当前题目逐字一致）、`started_at`→`ended_at` 3 秒、`duration_seconds=3`。
+- 刷新页面后记录仍在（UI 1 条、DB 1 行）。
+- 点该记录“删除”→ 弹窗文案“确定删除这条计时记录吗？…删除后无法恢复。”→ 确认后列表显示“还没有计时记录”，DB 0 行。
+- 再次“开始计时”→ 1 秒后点“终止”：无 confirm（0 个对话框），提示“已终止本次计时，本次未写入记录。”，按钮回到“开始计时”，列表仍为空，DB 仍 0 行。
+- 计时操作前后原有口语练习内容一直可见可用（题目库 24 项、当前题目、作答 textarea、计时题目快照）。
+
+### E. 模拟面试终止与删除（A，`/interview/mock/`）
+
+- 选择题数 3 →“开始模拟面试”→ 进入 `/interview/mock/session/?id=5a3bb0cf-561a-431e-9d75-07f9af587697`；终止前 DB `mock_sessions` 为该 A 的 `in_progress / gentle / question_count=3`，3 条题目行。
+- 点“终止模拟”→ confirm 文案“确定终止这场模拟面试吗？……本场会标记为‘已终止’……不会再生成复盘……”→ 页面显示“本场模拟已终止。”“这场模拟已标记为‘已终止’……”。DB `status=abandoned`（不是 completed）、`completed_at` 已写入、`total_seconds=3`、`current_position=0`；`mock_session_questions` 仍 3 行。
+- 回历史记录：该行“2026/12/27 17:48 已终止 温和追问 · 3 题 · 终止于第 1 题 · 用时 3 秒 删除记录”；该行无链接、无“继续作答”、无“查看复盘”。删除按钮的 aria-label 为“删除 2026/12/27 17:48 的模拟记录”（首次 QA 脚本按可见文字作为可访问名查找而超时，属脚本选择器错误，改用 `button[title="删除这场模拟记录"]` 后通过）。
+- 历史行“删除记录”→ confirm 文案“确定删除这场模拟面试的记录吗？……题目、回答与反馈会一并删除……”→ 行消失；DB `mock_sessions` 无该行、`mock_session_questions` 0 行。
+- 为验证复盘删除，由 admin 为 A 构造最小 completed 场次 `00793dd0-cd95-41c5-b4ae-580a1c43b0ae`（gentle / 3 题 / completed / position=3 / 1 条 completed 题目）。打开 `/interview/mock/session/review/?id=…` 正常渲染“复盘不是打分，是把下一次说清楚。”、测试题与主答；点“删除本场记录”→ confirm → 跳回 `/interview/mock/`；DB `mock_sessions` 与 `mock_session_questions` 均为 0 行。
+
+### F. AI 模型检测（A，`/settings/`，本地 mock）
+
+- 本地 mock：`127.0.0.1:3222`（`_qa_tmp2/model-mock.mjs`，node PID 38860）；GET/OPTIONS `/v1/models` 返回 `{data:[qa-model-b, qa-model-a, qa-model-b]}`（故意含重复与乱序），`/missing/models` 返回 404；带 CORS `Access-Control-Allow-Origin` 回显 Origin、允许 `authorization` 预检。测试后已停服务，3222 无监听。
+- AI 区填 Base URL `http://127.0.0.1:3222/v1`、fake Key（`sk-qa-it2-` 前缀、长度 34），点“检测可用模型”：显示“检测到 2 个可用模型”，chip 恰为 `qa-model-a`、`qa-model-b`（去重并排序）；检测前模型输入为 `deepseek-chat`，检测后仍为 `deepseek-chat`；检测后 localStorage `fushi_ai_config_v1` 仍为 `null`。
+- 点击 `qa-model-b`：模型输入框变为 `qa-model-b`，chip `aria-pressed=true`；此时 localStorage 仍为 `null`（未自动保存）。
+- 404 负向：Base URL 改为 `http://127.0.0.1:3222/missing` 后检测，出现 `role=alert`“服务商未提供模型列表接口（HTTP 404）：该服务可能不支持 /models，请继续手动填写模型名称。”，可用模型区域被清空，localStorage 仍为 `null`，模型输入保持 `qa-model-b`。
+- 点“保存到当前浏览器”：提示已保存，localStorage 配置为 `{baseUrl: http://127.0.0.1:3222/v1, model: qa-model-b, apiKey 长度 34}`（fake key 未打印）。
+- mock 服务端记录（4 条，均为浏览器 `Origin http://127.0.0.1:3000`、`sec-fetch-mode=cors`）：`OPTIONS /v1/models → 204`、`GET /v1/models → 200`、`OPTIONS /missing/models → 204`、`GET /missing/models → 404`。两条 GET 均带 `Authorization: Bearer` 且 fake key 前缀匹配；日志只记录前缀/长度，不记录 key 值。页面唯一 console error 是这次故意触发的 404 网络日志，其余 0。
+
+### G. 备份 12 表
+
+- 先通过 `/speaking/` UI 新建一条计时记录（id `3e8fa52c-3b50-4fcd-b2ac-d02a9136d930`，3 秒，题目 `self-01`），再在 `/settings/` 点“导出全部学习数据”：下载 `fushi-backup-20261227-1751.json`（683 字符/695 字节）。
+- 解析备份：顶层 `{app, version, exportedAt, tables}`，`version=1`；`tables` 恰含 12 张表：`chapter_notes、flashcards、flashcard_reviews、textbook_highlights、literature_records、speaking_attempts、speaking_timed_sessions、expressions、interview_questions、interview_progress、mock_sessions、mock_session_questions`；仅 `speaking_timed_sessions` 非空且为 1 行，其 `id/duration_seconds/question_snapshot/question_id` 与刚创建行一致；`literature_records` 为 0 行（A 今日记录此前已删除）。
+- 敏感检查：导出 JSON 不含 AI Key 明文、`apiKey` 字段、`fushi_ai_config_v1`、`127.0.0.1:3222`、`authorization`、A/B 密码或邮箱。
+- 删除该计时行后 DB 0 行；在 `/settings/` 文件输入上传同一备份：预览区显示“共 1 条记录，其中 1 张表非空（12 张表已检查）”，计数格“口语计时记录 1”；未勾选时“确认覆盖并恢复”禁用，勾选“我已了解…”后启用；点击后 confirm“即将用‘backup-qa.json’覆盖当前账号的 1 条学习记录……”；成功提示“恢复完成：已按备份覆盖当前账号的学习数据，共恢复 1 条记录。AI 服务配置未受影响。”
+- 恢复后 DB 12 表计数：`speaking_timed_sessions=1`（同一 id、3 秒、`self-01` 快照一致），其余 11 张表均为 0；刷新 `/speaking/` 可见该记录。恢复前特意保存的 fake AI 配置在恢复后原样保留（baseUrl/model/key 长度不变）；随后点“清除已保存配置”，localStorage `fushi_ai_config_v1` 变为 `null`。
+- 说明：首轮 G 的 QA 辅助函数把 `expressions`、`interview_questions` 的 owner 列写反导致断言中断（实际 `expressions` 用 `user_id`、`interview_questions` 用 `owner_id`）；修正后重新执行删除→上传→预览→勾选→confirm→恢复并核对 12 表，全部通过。属 QA 脚本错误，非产品缺陷。
+
+### 测试、构建、修复
+
+- `npx tsc --noEmit`：exit 0（无输出）。
+- `npm test`：**17 个测试文件 / 263 项全部通过**（Vitest 3.2.7，2.49s）。
+- 构建：本轮未改业务代码，沿用主代理已成功的 `npm run build` 产物（`out/` 146 文件）；未重跑构建、未重启 3000。
+- **未发现产品 bug，未改业务源码或业务测试**；仅修正 QA 脚本自身的选择器与表 owner 列映射，不计为产品修复。
+
+### 清理
+
+- 删除 A/B 前：A 的 12 表计数仅 `speaking_timed_sessions=1`，B 仅 `literature_records=1`，其余均 0。
+- `admin.deleteUser` 删除 A、B 均无错误；随后 `getUserById` 对两者均返回“User not found”；删除后 A/B 在全部 12 张用户级表（`interview_questions` 按 `owner_id`，其余按 `user_id`）计数均为 0。真实账号数据未触碰。
+- 已停 mock（3222 无监听）、无 headless Chrome 残留；删除 `_qa_tmp2/`（Playwright、脚本、mock、截图/日志、备份、证据、`state.json`）。保留 3000 静态预览（PID 37000，`/login/` 200）、`out/`、`node_modules/`、`教材/derived`、`.env.local`、`.next/`。
+- 本轮只提交 `docs/QA-RESULT.md`（`test: 记录新五项功能静态验收`），未 push；提交后 `git status --short` 为空（若有并行改动则另报）。
+
+### 未验证/限制
+
+- 真实外部 AI 服务商本轮未调用：模型检测只验证本地 mock 的 `/v1/models` 成功与 404；未验证真实服务商的模型列表、鉴权、限流、超时和 CORS；F 的 fake key 未用于任何真实服务。
+- 仅系统 Chrome headless；Firefox/Safari/移动端真机未测；390px 为 Playwright 视口模拟而非真机。
+- basePath `/fushi` 本轮未重测；当前 3000 为根路径静态导出预览。
+- 备份恢复场景中只有 `speaking_timed_sessions` 非空（1 行），其余 11 张表的非空数据恢复、文献打卡 RPC 整表恢复本轮未重新覆盖；导出的备份表集合与恢复后的 12 表计数已核对。
+- 排行榜验证了 A/B 与真实账号共 3 个账号；跨用户隐私仅验证 B 的标题/ID/邮箱及 A 的邮箱/标题不出现在 UI/RPC。A 的思维导图验收未新建既有高亮/笔记，仅验证卡片 DOM 未被卸载及切换后可见可用。

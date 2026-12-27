@@ -12,6 +12,7 @@ import {
   ListChecks,
   Play,
   Timer,
+  Trash2,
 } from "lucide-react";
 import { Notice, PageHeader, Spinner } from "@/components/ui";
 import { createClient } from "@/lib/supabase/client";
@@ -24,9 +25,18 @@ import {
   type MockMode,
 } from "@/lib/constants";
 import { formatDurationText, formatZhDateTime } from "@/lib/study";
-import { mockReviewHref, mockSessionHref } from "@/lib/mock-flow";
-import { createMockSession } from "@/lib/mock-client";
+import {
+  mockReviewHref,
+  mockSessionHref,
+  mockSessionHistoryAction,
+  mockSessionStatusLabel,
+  mockSessionStatusTone,
+} from "@/lib/mock-flow";
+import { createMockSession, deleteMockSession } from "@/lib/mock-client";
 import type { MockSession } from "@/lib/types";
+
+const HISTORY_COLUMNS =
+  "id,mode,question_count,status,current_position,started_at,completed_at,total_seconds,created_at";
 
 function messageOf(error: unknown): string {
   if (error instanceof Error) return error.message;
@@ -45,18 +55,29 @@ export default function MockHomePage() {
   const [count, setCount] = useState<number>(DEFAULT_MOCK_QUESTIONS);
   const [creating, setCreating] = useState(false);
   const [createError, setCreateError] = useState("");
+  const [deletingId, setDeletingId] = useState<string | null>(null);
+  const [deleteError, setDeleteError] = useState("");
+
+  const refreshHistory = useCallback(async () => {
+    const { data, error: sessionsError } = await supabase
+      .from("mock_sessions")
+      .select(HISTORY_COLUMNS)
+      .order("started_at", { ascending: false })
+      .limit(50);
+    if (sessionsError) throw sessionsError;
+    setSessions((data || []) as MockSession[]);
+  }, [supabase]);
 
   const load = useCallback(async () => {
     setLoading(true);
     setError("");
+    setDeleteError("");
     try {
-      const [sRes, bRes] = await Promise.all([
-        supabase.from("mock_sessions").select("id,mode,question_count,status,current_position,started_at,completed_at,total_seconds,created_at").order("started_at", { ascending: false }).limit(50),
+      const [, bRes] = await Promise.all([
+        refreshHistory(),
         supabase.from("interview_questions").select("id", { count: "exact", head: true }),
       ]);
-      const firstError = sRes.error || bRes.error;
-      if (firstError) throw firstError;
-      setSessions((sRes.data || []) as MockSession[]);
+      if (bRes.error) throw bRes.error;
       const available = bRes.count || 0;
       setBankCount(available);
       if (available > 0 && available < DEFAULT_MOCK_QUESTIONS) {
@@ -67,7 +88,7 @@ export default function MockHomePage() {
     } finally {
       setLoading(false);
     }
-  }, [supabase]);
+  }, [refreshHistory, supabase]);
 
   useEffect(() => {
     load();
@@ -84,6 +105,30 @@ export default function MockHomePage() {
     } catch (err) {
       setCreateError(messageOf(err));
       setCreating(false);
+    }
+  }
+
+  async function removeSession(target: MockSession) {
+    if (deletingId) return;
+    const confirmed = window.confirm(
+      `确定删除这场模拟面试的记录吗？\n${formatZhDateTime(target.started_at)} · ${MOCK_MODES[target.mode].name} · ${target.question_count} 题\n删除后，本场的题目、回答与反馈会一并删除，无法恢复。`,
+    );
+    if (!confirmed) return;
+    setDeletingId(target.id);
+    setDeleteError("");
+    try {
+      await deleteMockSession(target.id);
+      setSessions((previous) => previous.filter((item) => item.id !== target.id));
+      try {
+        // 删除成功后重新拉取历史，补齐 limit 50 被删掉后的空缺。
+        await refreshHistory();
+      } catch (refreshError) {
+        setDeleteError(`记录已删除，但刷新历史列表失败：${messageOf(refreshError)}`);
+      }
+    } catch (err) {
+      setDeleteError(`删除失败：${messageOf(err)}`);
+    } finally {
+      setDeletingId(null);
     }
   }
 
@@ -255,12 +300,17 @@ export default function MockHomePage() {
               <div>
                 <p className="section-eyebrow">PAST SESSIONS</p>
                 <h2 className="section-title">历史模拟记录</h2>
-                <p className="section-subtitle">已完成和进行中的模拟都保留在这里。回看时，重点看追问里的卡点。</p>
+                <p className="section-subtitle">已完成、进行中和已终止的模拟都保留在这里。已终止的记录可删除；回看时，重点看追问里的卡点。</p>
               </div>
               <span className="mock-history-icon">
                 <History size={18} />
               </span>
             </div>
+            {deleteError ? (
+              <div className="notice notice-error" style={{ marginBottom: 12 }} role="alert">
+                {deleteError}
+              </div>
+            ) : null}
             {sessions.length === 0 ? (
               <div className="mock-history-empty">
                 <p>还没有模拟记录。完成第一场之后，这里会留下每一道题、每一轮追问和 AI 的反馈。</p>
@@ -269,26 +319,72 @@ export default function MockHomePage() {
               <div className="mock-history-list">
                 {sessions.map((s) => {
                   const completed = s.status === "completed";
+                  const historyAction = mockSessionHistoryAction(s.status);
+                  const canOpen = historyAction !== "none";
+                  const statusTone = mockSessionStatusTone(s.status);
+                  const deletingThis = deletingId === s.id;
                   const href = completed ? mockReviewHref(s.id) : mockSessionHref(s.id);
-                  return (
-                    <Link key={s.id} href={href} className="mock-history-row">
+                  const rowBody = (
+                    <>
                       <span className={`history-mode-icon ${s.mode}`}>
                         {s.mode === "gentle" ? <Heart size={15} /> : <Flame size={15} />}
                       </span>
                       <div className="history-row-main">
                         <div className="history-row-title">
                           <strong>{formatZhDateTime(s.started_at)}</strong>
-                          <span className={`mock-status ${completed ? "completed" : "progress"}`}>{completed ? "已完成" : "进行中"}</span>
+                          <span
+                            className={`mock-status ${statusTone}`}
+                            style={
+                              statusTone === "abandoned"
+                                ? { background: "rgba(100, 116, 139, 0.14)", color: "#475569" }
+                                : undefined
+                            }
+                          >
+                            {mockSessionStatusLabel(s.status)}
+                          </span>
                         </div>
                         <p>
                           {MOCK_MODES[s.mode].name} · {s.question_count} 题
-                          {completed && s.total_seconds != null ? ` · 总用时 ${formatDurationText(s.total_seconds)}` : ` · 当前第 ${Math.min(s.question_count, s.current_position + 1)} 题`}
+                          {completed && s.total_seconds != null
+                            ? ` · 总用时 ${formatDurationText(s.total_seconds)}`
+                            : s.status === "abandoned"
+                              ? ` · 终止于第 ${Math.min(s.question_count, s.current_position + 1)} 题${s.total_seconds != null ? ` · 用时 ${formatDurationText(s.total_seconds)}` : ""}`
+                              : ` · 当前第 ${Math.min(s.question_count, s.current_position + 1)} 题`}
                         </p>
                       </div>
-                      <span className="history-row-cta">
-                        {completed ? "查看复盘" : "继续作答"} <ChevronRight size={15} />
-                      </span>
-                    </Link>
+                      {canOpen ? (
+                        <span className="history-row-cta">
+                          {historyAction === "review" ? "查看复盘" : "继续作答"} <ChevronRight size={15} />
+                        </span>
+                      ) : null}
+                    </>
+                  );
+                  return (
+                    <div key={s.id} className="mock-history-row">
+                      {canOpen ? (
+                        <Link
+                          href={href}
+                          style={{ display: "flex", alignItems: "center", gap: 10, flex: 1, minWidth: 0 }}
+                        >
+                          {rowBody}
+                        </Link>
+                      ) : (
+                        <div style={{ display: "flex", alignItems: "center", gap: 10, flex: 1, minWidth: 0 }}>
+                          {rowBody}
+                        </div>
+                      )}
+                      <button
+                        type="button"
+                        className="btn btn-danger btn-sm"
+                        onClick={() => removeSession(s)}
+                        disabled={deletingId !== null}
+                        title="删除这场模拟记录"
+                        aria-label={`删除 ${formatZhDateTime(s.started_at)} 的模拟记录`}
+                      >
+                        {deletingThis ? <Spinner /> : <Trash2 size={13} />}
+                        {deletingThis ? "删除中…" : "删除记录"}
+                      </button>
+                    </div>
                   );
                 })}
               </div>

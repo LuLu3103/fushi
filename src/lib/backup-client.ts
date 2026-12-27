@@ -2,7 +2,7 @@
  * 学习数据备份的浏览器实现（设置页“数据备份与恢复”使用）。
  *
  * 纯静态站点没有 Next API 路由，也不能在浏览器里使用 service role key，因此：
- * - 导出、快照、数据库引用预检以及除 literature_records 外的 10 张表的删除/写入/核对，
+ * - 导出、快照、数据库引用预检以及除 literature_records 外的 11 张表的删除/写入/核对，
  *   全部使用“当前登录用户”的浏览器 Supabase client（用户 JWT + RLS），不采用备份里的
  *   user_id / owner_id，写入前统一改写为当前登录用户，删除时也按归属列限定当前用户。
  * - literature_records 的整表替换（删除旧记录 + 写入备份行 / 失败后写回快照）统一通过
@@ -467,7 +467,8 @@ async function assertReferencesExist(
  * 删除前的数据库前置校验（全部使用当前登录用户的 JWT + RLS 读取）：
  * - 自导入面试题 id 不能与内置题库冲突；
  * - 刷题进度/模拟题引用的 question_id 必须来自备份内的自导入题或现有内置题；
- * - 闪卡/高亮/笔记/口语记录引用的共享教材、口语题必须仍存在。
+ * - 闪卡/高亮/笔记/口语记录引用的共享教材、口语题必须仍存在；
+ * - 口语计时记录引用的口语题必须仍存在（question_id 为 null 的自由练习不检查）。
  */
 async function runPreflightChecks(supabase: SupabaseClient, payload: BackupPayload): Promise<void> {
   const tables = payload.tables;
@@ -533,6 +534,16 @@ async function runPreflightChecks(supabase: SupabaseClient, payload: BackupPaylo
     .map((row) => row.question_id)
     .filter((value): value is string => typeof value === "string");
   await assertReferencesExist(supabase, speakingQuestionIds, "speaking_questions", "备份引用的口语题目已不存在");
+
+  const timedSpeakingQuestionIds = tables.speaking_timed_sessions
+    .map((row) => row.question_id)
+    .filter((value): value is string => typeof value === "string");
+  await assertReferencesExist(
+    supabase,
+    timedSpeakingQuestionIds,
+    "speaking_questions",
+    "备份引用的口语计时题目已不存在",
+  );
 }
 
 function failure(
@@ -550,7 +561,7 @@ function failure(
  * 覆盖恢复当前用户的全部学习数据（浏览器版，调用方传入已登录用户的 Supabase client 与 user.id）。
  *
  * 流程：格式/类型/唯一性/内部引用校验 → 抓取当前完整快照 → 数据库引用预检 →
- * 10 张核心表按“删除顺序清空本人行 → 写入顺序插入 → 逐表核对行数”替换（用户 JWT + RLS）→
+ * 11 张核心表按“删除顺序清空本人行 → 写入顺序插入 → 逐表核对行数”替换（用户 JWT + RLS）→
  * 最后通过 restore_literature_records RPC 原子替换文献打卡（RPC 内强制 auth.uid() 归属）。
  * 任一步失败都会用同一套替换函数把快照写回已触碰的表；回滚也失败时返回 rolledBack=false 和明确提示。
  * Supabase/PostgREST 不支持跨请求事务，因此这是“快照 + 补偿回滚”，不是跨表原子事务。
@@ -591,7 +602,7 @@ export async function restoreUserBackup(
     );
   }
 
-  // 10 张核心表走用户 JWT + RLS；literature_records 最后通过受控 RPC 整表原子替换。
+  // 11 张核心表走用户 JWT + RLS；literature_records 最后通过受控 RPC 整表原子替换。
   const coreTableNames = new Set<BackupTableName>(
     BACKUP_TABLES.map((def) => def.name).filter((name) => name !== "literature_records"),
   );
@@ -711,7 +722,7 @@ export type LearningBackupExport = {
 };
 
 /**
- * 设置页导出入口：从当前浏览器登录会话读取当前账号的 11 张表并生成备份 JSON。
+ * 设置页导出入口：从当前浏览器登录会话读取当前账号的 12 张表并生成备份 JSON。
  * 只在内存中生成文本，不写服务端、不读 localStorage 中的 AI 配置。
  */
 export async function exportLearningBackup(now: Date = new Date()): Promise<LearningBackupExport> {
@@ -728,7 +739,7 @@ export async function exportLearningBackup(now: Date = new Date()): Promise<Lear
 }
 
 /**
- * 设置页恢复入口：用当前浏览器登录会话覆盖恢复当前账号的 11 张表。
+ * 设置页恢复入口：用当前浏览器登录会话覆盖恢复当前账号的 12 张表。
  * 返回与旧 API 兼容的结果摘要；不会读取/修改 localStorage 中的 AI 配置。
  */
 export async function restoreLearningBackup(payload: BackupPayload): Promise<BackupRestoreOutcome> {

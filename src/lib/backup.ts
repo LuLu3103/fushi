@@ -5,8 +5,9 @@
  * 和测试共同使用，因此不能 import "server-only"、Supabase 客户端、环境变量或任何密钥；
  * 也不做任何网络/数据库访问。
  *
- * 备份表清单与字段以 supabase/migrations/202612260001_init.sql 与
- * 202612260003_textbook_highlights.sql 为准；新增数据库列时需要同步更新这里。
+ * 备份表清单与字段以 supabase/migrations/202612260001_init.sql、
+ * 202612260003_textbook_highlights.sql 与 202612270008_speaking_timed_sessions.sql 为准；
+ * 新增数据库列时需要同步更新这里。
  */
 
 export const BACKUP_APP = "复试备考系统";
@@ -23,6 +24,7 @@ export const BACKUP_TABLE_NAMES = [
   "textbook_highlights",
   "literature_records",
   "speaking_attempts",
+  "speaking_timed_sessions",
   "expressions",
   "interview_questions",
   "interview_progress",
@@ -66,6 +68,11 @@ export type BackupTableDefinition = {
   columns: readonly BackupColumnDefinition[];
   /** 导出分页使用的稳定排序键（唯一或可组合为唯一）。 */
   orderBy: readonly string[];
+  /**
+   * 兼容旧版 v1 备份：该表是在版本 1 内新增的兼容扩展，旧备份里可能没有这个表，
+   * 缺失时按空表处理。新导出的备份始终包含全部数据表。
+   */
+  optionalInLegacyV1?: boolean;
 };
 
 /**
@@ -158,6 +165,23 @@ export const BACKUP_TABLES: readonly BackupTableDefinition[] = [
       { name: "reference_snapshot", kind: "string" },
       { name: "answer_text", kind: "string" },
       { name: "feedback", kind: "json" },
+      { name: "created_at", kind: "timestamp" },
+    ],
+  },
+  {
+    name: "speaking_timed_sessions",
+    label: "口语计时记录",
+    ownerColumn: "user_id",
+    orderBy: ["user_id", "created_at", "id"],
+    optionalInLegacyV1: true,
+    columns: [
+      { name: "id", kind: "uuid" },
+      { name: "user_id", kind: "uuid" },
+      { name: "question_id", kind: "string", nullable: true },
+      { name: "question_snapshot", kind: "string", minLength: 1, maxLength: 1000, trimmed: true },
+      { name: "started_at", kind: "timestamp" },
+      { name: "ended_at", kind: "timestamp" },
+      { name: "duration_seconds", kind: "number", integer: true, min: 1, max: 86400 },
       { name: "created_at", kind: "timestamp" },
     ],
   },
@@ -273,6 +297,7 @@ export function getBackupTableDefinition(name: BackupTableName): BackupTableDefi
  * 写入顺序：先写被引用的父表，再写子表。
  * - mock_sessions → mock_session_questions
  * - speaking_attempts → expressions
+ * - speaking_timed_sessions 只引用共享口语题库（不随备份删除），与其它用户表无外键依赖
  * - interview_questions(仅本人) → interview_progress / mock_session_questions
  * - flashcards 与 flashcard_reviews 都直接引用共享教材卡片，彼此无外键
  */
@@ -280,6 +305,7 @@ export const BACKUP_INSERT_ORDER: readonly BackupTableName[] = [
   "interview_questions",
   "mock_sessions",
   "speaking_attempts",
+  "speaking_timed_sessions",
   "flashcards",
   "chapter_notes",
   "literature_records",
@@ -299,6 +325,7 @@ export const BACKUP_DELETE_ORDER: readonly BackupTableName[] = [
   "mock_sessions",
   "expressions",
   "speaking_attempts",
+  "speaking_timed_sessions",
   "flashcard_reviews",
   "flashcards",
   "interview_progress",
@@ -347,6 +374,7 @@ const UNIQUE_KEYS: Record<BackupTableName, readonly (readonly string[])[]> = {
     ["record_date"],
   ],
   speaking_attempts: [["id"]],
+  speaking_timed_sessions: [["id"]],
   expressions: [["id"]],
   interview_questions: [["id"]],
   interview_progress: [["question_id"]],
@@ -459,6 +487,13 @@ function validateRows(def: BackupTableDefinition, rows: BackupRow[]): string | n
     if (typeof row[def.ownerColumn] !== "undefined" && row[def.ownerColumn] !== null && typeof row[def.ownerColumn] !== "string") {
       return `${location}的归属字段“${def.ownerColumn}”格式不正确。`;
     }
+
+    // 与数据库的 check (ended_at >= started_at) 保持一致，避免到写入阶段才失败。
+    if (def.name === "speaking_timed_sessions") {
+      const startedAt = Date.parse(row.started_at as string);
+      const endedAt = Date.parse(row.ended_at as string);
+      if (endedAt < startedAt) return `${location}的结束时间早于开始时间。`;
+    }
   }
 
   for (const keyColumns of UNIQUE_KEYS[def.name]) {
@@ -506,13 +541,19 @@ export function validateBackupPayload(input: unknown): BackupValidationResult {
   }
   if (!isPlainObject(input.tables)) return invalid("tables 必须是按数据表名组织的对象。");
 
-  const tablesInput = input.tables;
+  const tablesInput: Record<string, unknown> = { ...input.tables };
   const allowedTables = new Set<string>(BACKUP_TABLE_NAMES);
   for (const key of Object.keys(tablesInput)) {
     if (!allowedTables.has(key)) return invalid(`包含不支持的数据表“${key.slice(0, 80)}”。`);
   }
   for (const name of BACKUP_TABLE_NAMES) {
-    if (!(name in tablesInput)) return invalid(`缺少数据表“${name}”。`);
+    if (!(name in tablesInput) && !getBackupTableDefinition(name).optionalInLegacyV1) {
+      return invalid(`缺少数据表“${name}”。`);
+    }
+  }
+  // 旧版 v1 备份没有新增的兼容扩展表时按空表处理；新导出的备份始终包含全部表。
+  for (const def of BACKUP_TABLES) {
+    if (def.optionalInLegacyV1 && tablesInput[def.name] === undefined) tablesInput[def.name] = [];
   }
 
   const tables = {} as BackupTables;

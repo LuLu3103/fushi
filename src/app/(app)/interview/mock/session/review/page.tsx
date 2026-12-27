@@ -2,13 +2,13 @@
 
 import { Suspense, useCallback, useEffect, useMemo, useState } from "react";
 import Link from "next/link";
-import { useSearchParams } from "next/navigation";
-import { ArrowLeft, ArrowRight, BookOpen, Clock, MessageSquare, RotateCcw, Sparkles, Timer } from "lucide-react";
+import { useRouter, useSearchParams } from "next/navigation";
+import { ArrowLeft, ArrowRight, BookOpen, Clock, MessageSquare, RotateCcw, Sparkles, Timer, Trash2 } from "lucide-react";
 import Markdown from "@/components/Markdown";
-import { EmptyState, InlineError, LoadingBlock, PageHeader, Tag } from "@/components/ui";
+import { EmptyState, InlineError, LoadingBlock, PageHeader, Spinner, Tag } from "@/components/ui";
 import { DIFFICULTY_LABELS, MOCK_MODES, MOCK_TOTAL_QUESTION_LIMIT } from "@/lib/constants";
 import { mockSessionHref } from "@/lib/mock-flow";
-import { loadMockSession } from "@/lib/mock-client";
+import { deleteMockSession, loadMockSession } from "@/lib/mock-client";
 import { formatDuration, formatDurationText, formatZhDateTime } from "@/lib/study";
 import type { FollowupItem, MockSession, MockSessionQuestion } from "@/lib/types";
 
@@ -31,6 +31,7 @@ function Paragraphs({ text }: { text: string }) {
 }
 
 function MockReviewContent() {
+  const router = useRouter();
   const searchParams = useSearchParams();
   const sessionId = (searchParams?.get("id") || "").trim();
   const [session, setSession] = useState<MockSession | null>(null);
@@ -38,10 +39,13 @@ function MockReviewContent() {
   const [loading, setLoading] = useState(true);
   const [error, setError] = useState("");
   const [tick, setTick] = useState(0);
+  const [deleting, setDeleting] = useState(false);
+  const [deleteError, setDeleteError] = useState("");
 
   const load = useCallback(async () => {
     setLoading(true);
     setError("");
+    setDeleteError("");
     try {
       const loaded = await loadMockSession(sessionId);
       setSession(loaded.session);
@@ -54,6 +58,23 @@ function MockReviewContent() {
       setLoading(false);
     }
   }, [sessionId]);
+
+  async function removeSession() {
+    if (!session || deleting) return;
+    const confirmed = window.confirm(
+      `确定删除这场模拟面试的记录吗？\n${formatZhDateTime(session.started_at)} · ${MOCK_MODES[session.mode].name} · ${session.question_count} 题\n删除后，本场的题目、回答与反馈会一并删除，无法恢复。`,
+    );
+    if (!confirmed) return;
+    setDeleting(true);
+    setDeleteError("");
+    try {
+      await deleteMockSession(session.id);
+      router.replace("/interview/mock/");
+    } catch (err) {
+      setDeleteError(messageOf(err));
+      setDeleting(false);
+    }
+  }
 
   useEffect(() => {
     load();
@@ -107,6 +128,40 @@ function MockReviewContent() {
   }
 
   if (session.status !== "completed") {
+    if (session.status === "abandoned") {
+      return (
+        <>
+          <PageHeader
+            kicker="MOCK REVIEW · 模拟复盘"
+            title="这一场已终止。"
+            description="已终止的模拟不会生成复盘，可以回到历史记录重新开始一场。"
+          />
+          <div className="panel">
+            <EmptyState
+              icon={<Clock size={22} />}
+              title="本场模拟已终止"
+              description="这场模拟在完成前被终止，没有可回看的复盘；如需清理，可以删除本场记录。"
+            >
+              <div style={{ display: "flex", flexWrap: "wrap", justifyContent: "center", alignItems: "center", gap: 10 }}>
+                <Link href="/interview/mock/" className="btn btn-primary btn-sm">
+                  回到历史记录
+                </Link>
+                <button type="button" className="btn btn-danger btn-sm" onClick={removeSession} disabled={deleting}>
+                  {deleting ? <Spinner /> : <Trash2 size={14} />}
+                  {deleting ? "正在删除…" : "删除本场记录"}
+                </button>
+              </div>
+            </EmptyState>
+            {deleteError ? (
+              <div className="notice notice-error" role="alert" style={{ marginTop: 14 }}>
+                <strong>删除失败：</strong>
+                {deleteError}
+              </div>
+            ) : null}
+          </div>
+        </>
+      );
+    }
     return (
       <>
         <PageHeader kicker="MOCK REVIEW · 模拟复盘" title="这一场还没有结束。" description="完成最后一题的收束并进入复盘后，这里才会生成完整记录。" />
@@ -134,12 +189,29 @@ function MockReviewContent() {
             <Link href="/interview/mock" className="btn btn-secondary btn-sm">
               <ArrowLeft size={14} /> 历史记录
             </Link>
+            <button
+              type="button"
+              className="btn btn-danger btn-sm"
+              onClick={removeSession}
+              disabled={deleting}
+              title="删除后无法恢复"
+            >
+              {deleting ? <Spinner /> : <Trash2 size={14} />}
+              {deleting ? "正在删除…" : "删除本场记录"}
+            </button>
             <Link href="/interview/mock" className="btn btn-primary btn-sm">
               <RotateCcw size={14} /> 再来一场
             </Link>
           </>
         }
       />
+
+      {deleteError ? (
+        <div className="notice notice-error" role="alert" style={{ marginBottom: 14 }}>
+          <strong>删除失败：</strong>
+          {deleteError}
+        </div>
+      ) : null}
 
       {questions.length === 0 ? (
         <div className="panel">

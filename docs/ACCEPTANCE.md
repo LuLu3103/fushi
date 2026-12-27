@@ -2,20 +2,35 @@
 
 > **⚠️ 服务端版历史清单。** 本清单最初写于 2026-12-26 服务端版时期（API 路由、服务端会话、服务端配置 AI、服务端备份等），其中不少步骤在纯静态版已经不再适用。**静态版当前应以 [README](../README.md) 的“当前状态”与当前章节，以及 [docs/QA-RESULT.md](QA-RESULT.md) 的最新静态验收记录为准。** 本文顶部与部分明显过时的条目已加注或改写，但未逐条重写；遇到旧 `/api/...` 路径、服务端 cookie、`AI_MOCK_RESPONSES`、服务器时间、旧托管平台等表述时，请按静态版现状理解或直接跳过。
 >
-> 2026-12-27 静态版结果摘要（详见 QA-RESULT）：基础流程 76/76；浏览器直连本地 CORS mock 的 AI 与模拟面试 166/166；`npm test` 14 个测试文件 / 202 项通过；类型检查与静态构建通过。真实外部 AI 与 GitHub Pages 实际部署尚未验证。
+> 2026-12-27 最新静态版状态（详见 QA-RESULT）：`npm test` **17 个测试文件 / 263 项**通过；类型检查与静态构建通过（21/21 个静态页面，`out/` 146 个文件）；本轮迭代 E2E A–G 全部通过。GitHub Pages 已于 2026-12-27 首次上线（`b4809c6`），但本轮新功能截至本文档更新仅在本地验收，推送部署后需在线上复测。真实外部 AI（含 `/models` 模型检测）仍未验证。
+>
+> 此前的静态版基线（旧版记录）：基础流程 76/76；浏览器直连本地 CORS mock 的 AI 与模拟面试 166/166；当时 `npm test` 为 14 个测试文件 / 202 项。
 
 用途：在真实的本地/云端环境里，按功能逐项操作并记录结果。**本清单不预填“通过”**；未实际验证的条目不勾选。此文档写于代码实现之后，但自动化命令和云端联调结果请以你实际运行输出为准。
 
 建议记录：验收日期、验收人、环境（本机静态预览 / GitHub Pages 部署环境）、提交版本、使用的 Supabase 项目，以及 AI 走查使用的是本地 OpenAI 兼容 mock 还是真实外部服务商（如有）。
 
-前置条件（静态版，详见 [README](../README.md) 的“本地启动”）：`.env.local` 只在本机填好公开的 `NEXT_PUBLIC_SUPABASE_URL`、`NEXT_PUBLIC_SUPABASE_ANON_KEY`（及可选 `NEXT_PUBLIC_SUPABASE_TEXTBOOK_BUCKET`）且不入库；数据库已按文件名顺序应用 `0001`–`0006`（用户当前项目已应用）；`npm run db:seed` 与 `npm run db:import-textbook` 已在有 `教材/` 原始文件的机器上执行；Supabase Authentication 已创建邮箱密码个人用户并关闭公开注册；已执行 `npm run build` 并用 `npm start` 预览 `out/`（<http://localhost:3000>；开发调试也可 `npm run dev`）。AI 配置在登录后的 `/settings` 保存到当前浏览器 `localStorage`，静态站点不读取 `AI_MOCK_RESPONSES` 等服务端环境变量，也没有内置演示反馈模式。
+前置条件（静态版，详见 [README](../README.md) 的“本地启动”）：`.env.local` 只在本机填好公开的 `NEXT_PUBLIC_SUPABASE_URL`、`NEXT_PUBLIC_SUPABASE_ANON_KEY`（及可选 `NEXT_PUBLIC_SUPABASE_TEXTBOOK_BUCKET`）且不入库；数据库已按文件名顺序应用 `0001`–`0008`（用户当前项目已应用）；`npm run db:seed` 与 `npm run db:import-textbook` 已在有 `教材/` 原始文件的机器上执行；Supabase Authentication 已创建邮箱密码个人用户并关闭公开注册；已执行 `npm run build` 并用 `npm start` 预览 `out/`（<http://localhost:3000>；开发调试也可 `npm run dev`）。AI 配置在登录后的 `/settings` 保存到当前浏览器 `localStorage`，静态站点不读取 `AI_MOCK_RESPONSES` 等服务端环境变量，也没有内置演示反馈模式。
+
+## 0. 本轮新增功能验收（2026-12-27 迭代，静态版）
+
+以下为本轮新增功能的补充清单，详细结果见 [QA-RESULT.md](QA-RESULT.md) 的“2026-12-27 迭代验收”一节；历史条目保留在第 1–9 节。
+
+- [ ] 自动化：`npm test` 17 个测试文件 / 263 项通过；`npx tsc --noEmit` 通过；`npm run build` 成功（21/21 个静态页面，`out/` 146 个文件，无 `out/api`）。
+- [ ] 章节思维导图：21 章各一份、共 704 个要点；教材精读页“知识卡 / 思维导图”切换、分支展开/折叠、全部展开/折叠、章节联动与切回知识卡后的状态保持均正常；≤640px 布局无横向溢出；对照教材复核内容。
+- [ ] 文献打卡同伴与本月排行：显示名次、昵称（自己“你”）、今日是否打卡、本月天数与连续天数、今日已打卡 X/Y；修改昵称（1–20 字）后刷新保持；RPC `get_literature_leaderboard()` 仅返回昵称与统计，不含邮箱、文献标题/ID、笔记或补卡备注；确认 `0007` 已应用。
+- [ ] 口语计时：跟当前题目/自由练习、结束并记录、终止不写库、历史记录（时长/时间/题目摘要）与删除确认均正常；`speaking_timed_sessions` 仅本人 SELECT/INSERT/DELETE；运行中计时刷新/离开页面会重置；确认 `0008` 已应用。
+- [ ] 模拟面试终止/删除：终止后状态 `abandoned`、历史显示“已终止”且无继续作答/查看复盘；历史行与复盘页均可删除并级联删除 `mock_session_questions`；无需 `0009` 迁移。
+- [ ] AI 模型检测：设置页“检测可用模型”请求 `GET {Base URL}/models`，成功时去重排序展示、点击填入、不自动保存；401/403、404、其他 HTTP、超时、网络/CORS 有分类提示；仍可手填模型。真实外部服务尚未验证，不得把本地 mock 结果当作真实服务通过。
+- [ ] 备份 12 表：导出包含 12 张用户表（含 `speaking_timed_sessions`，version 仍为 1），恢复覆盖 12 表；旧 v1 备份缺该表时按空表兼容；AI 配置仍存 `localStorage`，不随备份导出/恢复。
+- [ ] 部署后线上复测：推送 `main` 并通过 GitHub Actions 部署后，在 <https://lulu3103.github.io/fushi/> 按上述条目与 [STATIC-DEPLOY.md](STATIC-DEPLOY.md) 第 7 节复测；推送前线上不包含本轮新功能。
 
 ## 1. 自动化验证与数据导入
 
 - [ ] 执行 `npm run typecheck` 成功（退出码 0，无 TypeScript 错误）。
 - [ ] 执行 `npm test` 成功（Vitest 全部通过；仅代表单元测试结果）。
 - [ ] 执行 `npm run build` 成功（纯静态导出完成，生成 `out/`，含 `index.html`、`login/index.html`、`.nojekyll`，无 `out/api`）。
-- [ ] 数据库已按文件名顺序执行/应用 `supabase/migrations/` 全部 6 个迁移（`0001`–`0006`）；或本机 `npm run db:apply` 成功。可在 Supabase 确认 `0005` 的 storage policy 与 `0006` 的 `restore_literature_records` RPC 存在；不要只执行 `0001`。
+- [ ] 数据库已按文件名顺序执行/应用 `supabase/migrations/` 全部 8 个迁移（`0001`–`0008`）；或本机 `npm run db:apply` 成功。可在 Supabase 确认 `0005` 的 storage policy、`0006` 的 `restore_literature_records` RPC、`0007` 的 `get_literature_leaderboard` RPC 与 `0008` 的 `speaking_timed_sessions` 表存在；不要只执行 `0001`。
 - [ ] `npm run db:seed` 成功：末尾校验口语题库 24 道、内置面试题库 40 道（若你已改过题库，数量以最新 JSON 为准并在此记录实际值）。
 - [ ] `npm run db:import-textbook` 成功：自动完成 `content:build`，导入 2 部、21 章、89 节（含 1 个虚拟节）、1560 张知识卡，并上传 21 个章节 PDF；数据库条数与 `教材/derived/textbook.report.json`、`docs/textbook-audit.md` 的当前记载一致（如你重新整理过教材，以新报告为准）。
 - [ ] 打开 <http://localhost:3000> 可进入应用（`npm run build` 后 `npm start`；未登录时由浏览器端 `AuthGate` 进入登录页），终端无启动报错。

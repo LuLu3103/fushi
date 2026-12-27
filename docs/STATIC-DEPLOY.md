@@ -8,6 +8,7 @@
 > - 首次部署工作流：[Deploy to GitHub Pages #52064048910](https://github.com/LuLu3103/fushi/actions/runs/52064048910)，结论 **success**（`build`、`deploy` 两个 job 均成功）
 > - 部署配置：Pages Source 为 **GitHub Actions**；Repository Variables `NEXT_PUBLIC_SUPABASE_URL`、`NEXT_PUBLIC_SUPABASE_ANON_KEY` 已配置
 > - 部署工作流：`.github/workflows/deploy.yml`
+> - 本轮更新（截至本文档更新）：思维导图、文献排行榜、口语计时、模拟面试终止/删除、AI 模型检测与备份 12 表已合入本地 `main`（功能/验收基线 `8ac2b63`），远程 `main` 可能尚未包含；推送 `main` 后由同一 workflow 自动部署，部署后需按第 7 节补测本轮功能。本轮自动化状态为 `npm test` 17 个文件 / 263 项通过、本地 E2E A–G 通过（详见 [QA-RESULT.md](QA-RESULT.md)）。
 > - 相关说明：[README](../README.md)、[QA-RESULT.md](QA-RESULT.md)
 
 ## 1. 这套静态版是什么
@@ -32,13 +33,14 @@ git diff --stat origin/main..main
 
 - `git status --short` 为空；
 - 本地 `main` 包含待发布的提交，并明确与 `origin/main` 的差异（首次上线后本地 `main` 与 `origin/main` 已同步）；
-- 本地 `main` 包含静态化提交（`output: "export"`、`scripts/serve-static.mjs`、0005/0006 迁移、浏览器 AI/备份实现、README、部署 workflow 等）；
+- 本地 `main` 包含静态化提交（`output: "export"`、`scripts/serve-static.mjs`、0005–0008 迁移、浏览器 AI/备份实现、README、部署 workflow 等），以及本轮新功能（章节思维导图 `content/mindmaps/`、文献排行榜、口语计时、模拟面试终止/删除、AI 模型检测、备份 12 表）；
 - 没有 `.env.local`、`教材/`、真实 Key、导出产物 `out/` 等被误加入 Git。
 
 Supabase 侧需满足：
 
-- 用户已执行 `0001`–`0006` 全部迁移（用户当前项目已完成）；`0005` 支撑 PDF 签名链接，`0006` 支撑浏览器备份恢复历史文献，`0004` 提供 `flashcard_reviews` 的本人 DELETE policy。
+- 用户已执行 `0001`–`0008` 全部迁移（用户当前项目已完成）；`0005` 支撑 PDF 签名链接，`0006` 支撑浏览器备份恢复历史文献，`0007` 支撑文献打卡同伴排行榜，`0008` 提供口语计时记录表；`0004` 提供 `flashcard_reviews` 的本人 DELETE policy。模拟面试的终止/删除沿用既有本人 RLS，没有 `0009` 迁移。
 - 教材、内置口语题库、内置面试题库已导入；教材章节 PDF 已上传到私有 bucket（默认 `textbook-pdf`，`public=false`）。
+- 浏览器备份/恢复覆盖 12 张用户表（含本轮新增的 `speaking_timed_sessions`；备份 version 仍为 1，旧 v1 备份缺少该表时按空表兼容）；AI 配置仍在浏览器 `localStorage`，不随备份。
 - 个人邮箱密码账号已在 Supabase Authentication 创建；公开注册已关闭。
 - 建议在 Supabase → Authentication → URL Configuration 中配置生产地址（首次部署的静态 HTTP 冒烟未覆盖此项，请自行确认是否已配置）：
   - Site URL：`https://lulu3103.github.io/fushi/`
@@ -129,13 +131,18 @@ git push origin main
 - [ ] 未登录（隐身窗口）访问 `/fushi/dashboard/`：静态 HTML 可能是 200，但页面不显示“今日任务”等受保护内容，并在浏览器端跳到 `/fushi/login/`；登录后回到原站内路径。
 - [ ] 使用 Supabase 创建的个人邮箱密码账号登录成功；退出后再次访问受保护页仍需登录。
 - [ ] 侧栏 11 项均可点击，active 正确；刷新后登录态仍在。
-- [ ] 抽查教材精读、搜索、正文高亮、章节笔记、闪卡复习、文献打卡、口语、表达积累、面试刷题/错题本、模拟面试 3 题三轮追问与复盘。
+- [ ] 抽查教材精读、搜索、正文高亮、章节笔记、闪卡复习、章节思维导图、文献打卡、口语、表达积累、面试刷题/错题本、模拟面试 3 题三轮追问与复盘。
+- [ ] 章节思维导图：21 章均有导图（`content/mindmaps`，共 704 个要点）；阅读栏“知识卡 / 思维导图”可切换，单支与全部展开/折叠可用，切换章节后导图随章节更新，切回知识卡后卡片状态与滚动位置保持；≤640px 布局另起一行且无横向溢出。
+- [ ] 文献打卡“打卡同伴 · 本月排行”：显示“今日已打卡 X/Y”、名次、今日是否打卡、本月天数与连续天数，自己标记“你”；修改昵称（1–20 字）后刷新仍保留且对其他账号生效；RPC 与界面不含邮箱、文献标题/ID、笔记或补卡备注。若失败，确认 `0007` 已应用。
+- [ ] 口语计时：可选“跟当前题目 / 自由练习”；“结束并记录”写入 `speaking_timed_sessions` 并显示在历史记录中，“终止”不写库；历史记录可删除（需确认）；刷新或离开 `/speaking` 页面会重置运行中计时。若失败，确认 `0008` 已应用。
+- [ ] 模拟面试：进行中可“终止模拟”（需确认，状态变为 `abandoned`，历史显示“已终止”，无继续作答/复盘入口）；历史行与复盘页可删除记录（需确认），`mock_sessions` 与 `mock_session_questions` 一并删除；无需 `0009` 迁移。
 - [ ] 教材“PDF 参考”能打开约 1 小时有效的签名 PDF；bucket 仍为私有（`public=false`），直接去掉 `token` 访问对象失败。若失败，确认 `0005` 已应用且章节 PDF 已导入。
-- [ ] 设置页“导出全部学习数据”可生成下载；备份 JSON 不含 AI Key/配置、密码或 service role 信息；不要随意对真实数据执行覆盖恢复。若历史文献恢复失败，确认 `0006` 已应用。
+- [ ] 设置页“导出全部学习数据”可生成下载；备份 JSON 含 12 张用户表（含 `speaking_timed_sessions`），不含 AI Key/配置、密码或 service role 信息；不要随意对真实数据执行覆盖恢复。若历史文献恢复失败，确认 `0006` 已应用。
 
 ### 7.3 AI（真实服务商）
 
 - [ ] 设置页保存你实际使用的 OpenAI 兼容服务商配置（Base URL、模型、Key），刷新后状态保持；Key 不回显。配置只存在当前浏览器。
+- [ ] 设置页“检测可用模型”可请求 `GET {Base URL}/models`（Bearer）；成功时去重排序展示、点击填入模型输入框、不自动保存且不修改已保存配置；401/403、404、其他 HTTP、超时、网络/CORS 有分类提示；失败后仍可手动填写模型。真实外部服务的模型列表接口尚未验证。
 - [ ] 提交口语回答，浏览器 Network 中应看到直接发往你的服务商域名的 `POST …/chat/completions`（不是 `lulu3103.github.io` 的 `/api/…`）。
 - [ ] 若出现 CORS/网络错误：检查服务商是否允许来自 `https://lulu3103.github.io` 的跨域请求和 `Authorization`、`Content-Type` 头。**本版没有服务端代理**；不允许 CORS 的服务商无法在浏览器直连。真实外部 AI 尚未验证，只有本地 CORS mock 通过；OpenAI、智谱的 CORS 支持此前未确认。
 - [ ] 未配置 AI 时显示明确提示，不伪造反馈、不写入失败记录。
@@ -146,6 +153,7 @@ git push origin main
 - [ ] 构建产物与请求中没有 service role key、数据库密码或真实 AI Key；GitHub Variables 只有两个公开变量。
 - [ ] Supabase Authentication 的公开注册保持关闭；必要时把生产地址加入 Authentication URL Configuration。
 - [ ] 可用第二个测试账号（测后删除）验证 RLS：不能看到另一个账号的笔记、高亮、文献、口语、模拟等数据。
+- [ ] 文献排行榜只显示昵称与打卡统计，不出现邮箱、文献标题/ID、笔记或补卡备注；两个账号均可看到对方昵称与统计。
 
 ## 8. 后续更新与回滚
 
@@ -163,6 +171,9 @@ git push origin main
 | 登录后跳到 `/login/`（缺 `/fushi`）或 404 | 检查是否用了旧构建产物；重新运行 workflow；确认通过 `https://lulu3103.github.io/fushi/login/` 访问而不是根域名。 |
 | 登录提示 Supabase 未配置 | 两个 Repository Variables 未在构建时提供，或修改后未重新运行 workflow。 |
 | AI 保存成功但请求失败 | 打开浏览器 Network 看请求是否直连服务商、是否有 CORS 错误；检查 Base URL 是否应带 `/v1` 等路径、模型名与 Key 是否有效（真实服务商未在本仓库验证）。 |
-| PDF 参考报需要迁移 0005 | 在 Supabase SQL Editor 执行 `202612270005_textbook_pdf_storage_read.sql`（用户当前环境已执行 0001–0006）。 |
+| 设置页“检测可用模型”失败 | 检查 Base URL 与 Key、服务商是否提供 `/models` 以及是否允许浏览器 CORS；401/403、404、超时与网络错误会分别提示，仍可手动填写模型。真实外部服务尚未验证。 |
+| PDF 参考报需要迁移 0005 | 在 Supabase SQL Editor 执行 `202612270005_textbook_pdf_storage_read.sql`（用户当前环境已执行 0001–0008）。 |
 | 恢复备份时历史文献失败 | 确认 `202612270006_literature_restore_rpc.sql` 已执行，且使用的是登录用户（不是匿名/错误项目）。 |
+| 文献排行榜报需要迁移 0007 | 在 Supabase SQL Editor 执行 `202612270007_literature_leaderboard.sql`（用户当前环境已执行 0001–0008）。 |
+| 口语计时读取/保存/删除报需要迁移 0008 | 在 Supabase SQL Editor 执行 `202612270008_speaking_timed_sessions.sql`（用户当前环境已执行 0001–0008）。 |
 | 如何确认线上版本 / 是否已上线 | 已上线（2026-12-27）：查看 [run 52064048910](https://github.com/LuLu3103/fushi/actions/runs/52064048910) 的 commit 与 `main` 是否一致，以及 build/deploy 是否成功；再访问 <https://lulu3103.github.io/fushi/> 核对标题与关键资源 200。后续发布同理，以最近一次成功的 Deploy to GitHub Pages run 为准。 |

@@ -13,6 +13,7 @@ import {
   Trash2,
 } from "lucide-react";
 import Modal from "@/components/Modal";
+import LiteratureLeaderboard from "@/components/LiteratureLeaderboard";
 import { notifyToast } from "@/components/ToastHost";
 import { EmptyState, InlineError, LoadingBlock, PageHeader, Spinner } from "@/components/ui";
 import { createClient } from "@/lib/supabase/client";
@@ -499,6 +500,8 @@ export default function LiteraturePage() {
           </div>
         </>
       )}
+
+      <LiteratureLeaderboard refreshKey={tick} />
 
       <Modal
         open={modalState !== null}

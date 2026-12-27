@@ -73,6 +73,18 @@ function makeTables(owner: string): BackupTables {
         created_at: TS,
       },
     ],
+    speaking_timed_sessions: [
+      {
+        id: uuid(8),
+        user_id: owner,
+        question_id: "sq-01",
+        question_snapshot: "Tell me about yourself.",
+        started_at: TS,
+        ended_at: "2026-12-26T10:01:00.000Z",
+        duration_seconds: 60,
+        created_at: TS,
+      },
+    ],
     expressions: [
       {
         id: uuid(5),
@@ -170,6 +182,18 @@ function snapshotTables(): BackupTables {
       updated_at: TS,
     },
   ];
+  tables.speaking_timed_sessions = [
+    {
+      id: uuid(38),
+      user_id: CURRENT_USER_ID,
+      question_id: null,
+      question_snapshot: "恢复前的自由口语练习",
+      started_at: TS,
+      ended_at: "2026-12-26T10:05:00.000Z",
+      duration_seconds: 300,
+      created_at: TS,
+    },
+  ];
   return tables;
 }
 
@@ -197,6 +221,19 @@ function initialState(): Record<string, DbRow[]> {
         last_result: null,
         last_reviewed_at: null,
         review_count: 0,
+        created_at: TS,
+      },
+    ],
+    speaking_timed_sessions: [
+      ...current.speaking_timed_sessions,
+      {
+        id: uuid(88),
+        user_id: OTHER_USER_ID,
+        question_id: "sq-01",
+        question_snapshot: "他人的计时记录",
+        started_at: TS,
+        ended_at: "2026-12-26T10:02:00.000Z",
+        duration_seconds: 120,
         created_at: TS,
       },
     ],
@@ -409,7 +446,7 @@ function rowKeys(rows: DbRow[]): string[] {
     .sort();
 }
 
-/** 当前账号的 11 张表是否与预期逐行一致（另一账号的数据另行断言不受影响）。 */
+/** 当前账号的 12 张表是否与预期逐行一致（另一账号的数据另行断言不受影响）。 */
 function expectCurrentUserState(db: FakeSupabase, expected: BackupTables): void {
   for (const def of BACKUP_TABLES) {
     expect(rowKeys(currentUserRows(db, def.name)), def.name).toEqual(rowKeys(expected[def.name]));
@@ -417,7 +454,7 @@ function expectCurrentUserState(db: FakeSupabase, expected: BackupTables): void 
 }
 
 describe("backup-client export", () => {
-  it("按当前用户过滤、按稳定排序分页导出 11 张表，并自检为合法 v1 备份", async () => {
+  it("按当前用户过滤、按稳定排序分页导出 12 张表，并自检为合法 v1 备份", async () => {
     const state = initialState();
     state.chapter_notes = [
       ...state.chapter_notes,
@@ -454,21 +491,79 @@ describe("backup-client export", () => {
     for (const def of BACKUP_TABLES) {
       if (def.name !== "chapter_notes") expect(payload.tables[def.name]).toHaveLength(1);
     }
+    // 口语计时记录只导出当前用户的行与白名单字段。
+    expect(payload.tables.speaking_timed_sessions[0]).toMatchObject({
+      id: uuid(38),
+      user_id: CURRENT_USER_ID,
+      question_id: null,
+      question_snapshot: "恢复前的自由口语练习",
+      duration_seconds: 300,
+    });
+    expect(Object.keys(payload.tables.speaking_timed_sessions[0]).sort()).toEqual([
+      "created_at",
+      "duration_seconds",
+      "ended_at",
+      "id",
+      "question_id",
+      "question_snapshot",
+      "started_at",
+      "user_id",
+    ]);
     // 导出阶段绝不调用 RPC，也不会删除/写入。
     expect(db.rpcCalls).toHaveLength(0);
     expect(db.deleteCalls).toBe(0);
     expect(db.insertCalls).toBe(0);
   });
+
+  it("口语计时记录按 created_at + id 稳定分页导出，不混入他人记录", async () => {
+    const state = initialState();
+    state.speaking_timed_sessions = [
+      ...state.speaking_timed_sessions,
+      ...[
+        { id: uuid(101), created_at: "2026-12-26T11:00:00.000Z", duration: 10 },
+        { id: uuid(102), created_at: "2026-12-26T09:00:00.000Z", duration: 20 },
+        { id: uuid(103), created_at: "2026-12-26T11:00:00.000Z", duration: 30 },
+      ].map(({ id, created_at, duration }) => ({
+        id,
+        user_id: CURRENT_USER_ID,
+        question_id: "sq-01",
+        question_snapshot: `计时记录 ${duration}`,
+        started_at: TS,
+        ended_at: "2026-12-26T10:10:00.000Z",
+        duration_seconds: duration,
+        created_at,
+      })),
+    ];
+    const db = new FakeSupabase(state);
+    db.pageLimit = 2;
+
+    const payload = await exportUserBackup(
+      db.asClient(),
+      CURRENT_USER_ID,
+      new Date("2026-12-26T12:00:00.000Z"),
+    );
+
+    expect(payload.tables.speaking_timed_sessions.map((row) => row.id)).toEqual([
+      uuid(102),
+      uuid(38),
+      uuid(101),
+      uuid(103),
+    ]);
+    expect(payload.tables.speaking_timed_sessions.some((row) => row.id === uuid(88))).toBe(false);
+    for (const row of payload.tables.speaking_timed_sessions) {
+      expect(row.user_id).toBe(CURRENT_USER_ID);
+    }
+  });
 });
 
 describe("backup-client restore", () => {
-  it("恢复成功：10 张表走用户 RLS，文献打卡整表交给受控 RPC，归属一律改写为当前用户", async () => {
+  it("恢复成功：11 张表走用户 RLS，文献打卡整表交给受控 RPC，归属一律改写为当前用户", async () => {
     const db = new FakeSupabase(initialState());
     const outcome = await restoreUserBackup(db.asClient(), CURRENT_USER_ID, targetPayload());
 
     expect(outcome.ok, outcome.ok ? "" : outcome.error).toBe(true);
     if (!outcome.ok) return;
-    expect(outcome.totalRows).toBe(11);
+    expect(outcome.totalRows).toBe(12);
     for (const def of BACKUP_TABLES) expect(outcome.counts[def.name]).toBe(1);
 
     expect(db.rpcCalls).toHaveLength(1);
@@ -502,10 +597,87 @@ describe("backup-client restore", () => {
     expect(
       db.tables.interview_questions.find((row) => row.owner_id === CURRENT_USER_ID)?.id,
     ).toBe("user-q-1");
+    // 口语计时记录保留原 id / question_id / 时长，归属改写为当前用户。
+    expect(
+      db.tables.speaking_timed_sessions.find((row) => row.user_id === CURRENT_USER_ID),
+    ).toMatchObject({
+      id: uuid(8),
+      question_id: "sq-01",
+      question_snapshot: "Tell me about yourself.",
+      started_at: TS,
+      ended_at: "2026-12-26T10:01:00.000Z",
+      duration_seconds: 60,
+      created_at: TS,
+    });
     // 其它账号的记录不受影响。
     const others = (db.tables.flashcards ?? []).filter((row) => row.user_id === OTHER_USER_ID);
     expect(others).toHaveLength(1);
     expect(others[0].card_id).toBe("other-card");
+    expect(
+      (db.tables.speaking_timed_sessions ?? []).filter((row) => row.user_id === OTHER_USER_ID),
+    ).toHaveLength(1);
+  });
+
+  it("口语计时记录引用的口语题不存在时在修改任何数据前被预检阻断", async () => {
+    const db = new FakeSupabase(initialState());
+    const payload = targetPayload();
+    payload.tables.speaking_timed_sessions[0].question_id = "sq-missing";
+
+    const outcome = await restoreUserBackup(db.asClient(), CURRENT_USER_ID, payload);
+
+    expect(outcome.ok).toBe(false);
+    if (outcome.ok) return;
+    expect(outcome.stage).toBe("preflight");
+    expect(outcome.status).toBe(409);
+    expect(outcome.rolledBack).toBeNull();
+    expect(outcome.error).toContain("口语计时题目");
+    expect(db.deleteCalls).toBe(0);
+    expect(db.insertCalls).toBe(0);
+    expect(db.rpcCalls).toHaveLength(0);
+    expectCurrentUserState(db, snapshotTables());
+  });
+
+  it("口语计时记录写入失败时按 touched 回滚到快照，其它表与文献均保持导入前状态", async () => {
+    const db = new FakeSupabase(initialState());
+    db.insertErrors.set("speaking_timed_sessions", {
+      code: "23503",
+      message: 'insert or update on table "speaking_timed_sessions" violates foreign key constraint',
+    });
+
+    const outcome = await restoreUserBackup(db.asClient(), CURRENT_USER_ID, targetPayload());
+
+    expect(outcome.ok).toBe(false);
+    if (outcome.ok) return;
+    expect(outcome.stage).toBe("apply");
+    expect(outcome.rolledBack).toBe(true);
+    expect(outcome.error).toContain("口语计时记录");
+    expect(outcome.error).toContain("引用的记录不存在");
+    // 失败发生在核心表阶段，文献表还没被触碰，因此不应调用 RPC。
+    expect(db.rpcCalls).toHaveLength(0);
+    expectCurrentUserState(db, snapshotTables());
+    expect(
+      (db.tables.speaking_timed_sessions ?? []).filter((row) => row.user_id === OTHER_USER_ID),
+    ).toHaveLength(1);
+    expect(
+      db.operations.filter((op) => op.table === "speaking_timed_sessions" && op.mode === "insert"),
+    ).toHaveLength(2);
+  });
+
+  it("旧版 v1 备份缺少口语计时记录表时按空表恢复：清空本人记录，不影响他人记录", async () => {
+    const db = new FakeSupabase(initialState());
+    const legacy = targetPayload();
+    delete (legacy.tables as Partial<BackupTables>).speaking_timed_sessions;
+
+    const outcome = await restoreUserBackup(db.asClient(), CURRENT_USER_ID, legacy);
+
+    expect(outcome.ok, outcome.ok ? "" : outcome.error).toBe(true);
+    if (!outcome.ok) return;
+    expect(outcome.counts.speaking_timed_sessions).toBe(0);
+    expect(outcome.totalRows).toBe(11);
+    expect(currentUserRows(db, "speaking_timed_sessions")).toEqual([]);
+    expect(
+      (db.tables.speaking_timed_sessions ?? []).filter((row) => row.user_id === OTHER_USER_ID),
+    ).toHaveLength(1);
   });
 
   it("文献 RPC 未安装/失败时：已替换的核心表按快照回滚，并提示执行 202612270006 迁移", async () => {

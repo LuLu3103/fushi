@@ -113,6 +113,34 @@ export function isMockSessionId(value: string | null | undefined): boolean {
   return typeof value === "string" && MOCK_SESSION_ID_PATTERN.test(value.trim());
 }
 
+export type MockSessionStatusTone = "progress" | "completed" | "abandoned";
+
+/** 模拟场次状态的中文标签；未知状态按进行中兜底。 */
+export function mockSessionStatusLabel(status: string): string {
+  if (status === "completed") return "已完成";
+  if (status === "abandoned") return "已终止";
+  return "进行中";
+}
+
+/** 状态对应的样式标记；abandoned 由页面用私有内联样式呈现中性色（不改 globals.css）。 */
+export function mockSessionStatusTone(status: string): MockSessionStatusTone {
+  if (status === "completed") return "completed";
+  if (status === "abandoned") return "abandoned";
+  return "progress";
+}
+
+export type MockSessionHistoryAction = "continue" | "review" | "none";
+
+/**
+ * 历史列表点击后的动作：进行中 → 继续作答，已完成 → 查看复盘；
+ * 已终止（以及未知状态）不进入考场或复盘，只保留删除操作。
+ */
+export function mockSessionHistoryAction(status: string): MockSessionHistoryAction {
+  if (status === "completed") return "review";
+  if (status === "in_progress") return "continue";
+  return "none";
+}
+
 /** 新的静态考场路由：/interview/mock/session/?id=<uuid>。 */
 export function mockSessionHref(sessionId: string): string {
   return `/interview/mock/session/?id=${encodeURIComponent(sessionId)}`;

@@ -22,6 +22,8 @@ import {
   Upload,
   X,
 } from "lucide-react";
+import ChapterMindMap, { ReaderViewSwitch, type ReaderView } from "@/components/ChapterMindMap";
+import mindmapStyles from "@/components/ChapterMindMap.module.css";
 import Markdown from "@/components/Markdown";
 import Modal from "@/components/Modal";
 import { notifyToast } from "@/components/ToastHost";
@@ -109,6 +111,8 @@ export default function TextbookPage() {
 
   const [searchQ, setSearchQ] = useState("");
   const [pdfBusy, setPdfBusy] = useState(false);
+  // 阅读区视图：知识卡（原有阅读/高亮/闪卡）或本章思维导图；切换章节时保持当前视图。
+  const [readerView, setReaderView] = useState<ReaderView>("cards");
 
   const [noteOpen, setNoteOpen] = useState(false);
   const [noteView, setNoteView] = useState<"edit" | "preview">("edit");
@@ -121,6 +125,9 @@ export default function TextbookPage() {
   const [noteTick, setNoteTick] = useState(0);
   const fileInputRef = useRef<HTMLInputElement | null>(null);
   const highlightMutationVersion = useRef(0);
+  const mindmapPaneRef = useRef<HTMLDivElement | null>(null);
+  // 离开知识卡时记下滚动位置，切回来且仍在同一节时恢复；不保存任何卡片/高亮数据。
+  const cardsViewStateRef = useRef<{ sectionId: string | null; scrollY: number }>({ sectionId: null, scrollY: 0 });
 
   const selectedSection = useMemo(
     () => sections.find((s) => s.id === selectedSectionId) || null,
@@ -404,13 +411,13 @@ export default function TextbookPage() {
   }, [selectedChapter, supabase, noteTick]);
 
   useEffect(() => {
-    if (!highlightedCardId || cardsLoading) return;
+    if (!highlightedCardId || cardsLoading || readerView !== "cards") return;
     const timer = window.setTimeout(() => {
       const el = document.getElementById(highlightedCardId);
       if (el) el.scrollIntoView({ behavior: "smooth", block: "center" });
     }, 160);
     return () => window.clearTimeout(timer);
-  }, [highlightedCardId, cardsLoading, cards]);
+  }, [highlightedCardId, cardsLoading, cards, readerView]);
 
   function confirmDiscardNote(): boolean {
     if (!dirtyNote) return true;
@@ -450,6 +457,28 @@ export default function TextbookPage() {
       return;
     }
     router.push(`/search?q=${encodeURIComponent(q)}`);
+  }
+
+  function changeReaderView(next: ReaderView) {
+    if (next === readerView) return;
+    if (next === "mindmap") {
+      cardsViewStateRef.current = { sectionId: selectedSectionId, scrollY: window.scrollY };
+    }
+    setReaderView(next);
+    // 卡片被隐藏后，原文字选区浮出的高亮按钮不应继续留在页面上。
+    setPendingHighlight(null);
+    if (next === "mindmap") {
+      window.requestAnimationFrame(() => {
+        window.requestAnimationFrame(() => {
+          mindmapPaneRef.current?.scrollIntoView({ behavior: "smooth", block: "start" });
+        });
+      });
+      return;
+    }
+    const saved = cardsViewStateRef.current;
+    if (saved.sectionId === selectedSectionId && !highlightedCardId) {
+      window.requestAnimationFrame(() => window.scrollTo({ top: saved.scrollY }));
+    }
   }
 
   async function addFlashcard(card: TextbookCard) {
@@ -839,6 +868,11 @@ export default function TextbookPage() {
                 <ChevronRight size={12} />
                 <strong>{selectedSection?.is_virtual ? "全章内容" : selectedSection?.title || "—"}</strong>
               </div>
+              <ReaderViewSwitch
+                value={readerView}
+                onChange={changeReaderView}
+                disabled={!selectedChapter || !selectedSection}
+              />
               <div className="reader-tools">
                 <button
                   type="button"
@@ -875,6 +909,17 @@ export default function TextbookPage() {
                   </p>
                 </header>
 
+                <div ref={mindmapPaneRef} className={mindmapStyles.pane} hidden={readerView !== "mindmap"}>
+                  <ChapterMindMap
+                    key={selectedChapter.id}
+                    chapterId={selectedChapter.id}
+                    chapterTitle={selectedChapter.title}
+                    onShowCards={() => changeReaderView("cards")}
+                  />
+                </div>
+
+                {/* 知识卡视图只用 hidden 隐藏、不卸载：高亮、闪卡、章节笔记与卡片 DOM 状态都原样保留。 */}
+                <div className={mindmapStyles.cardsPane} hidden={readerView === "mindmap"}>
                 {selectedSection.sort_order === 1 && selectedChapter.intro_md ? (
                   <div className="reader-intro panel-inset">
                     <Markdown>{selectedChapter.intro_md}</Markdown>
@@ -1048,6 +1093,7 @@ export default function TextbookPage() {
                     )}
                   </>
                 )}
+                </div>
               </>
             ) : (
               <div className="panel">

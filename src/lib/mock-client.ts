@@ -52,6 +52,8 @@ export const MOCK_ACTION_FALLBACK_ERROR =
   "本轮操作没有完成，请稍后重试；如果连续失败，请刷新页面查看已保存的进度。";
 export const MOCK_CREATE_FALLBACK_ERROR = "创建模拟面试失败，请稍后重试。";
 export const MOCK_LOAD_FALLBACK_ERROR = "读取模拟面试失败，请稍后重试。";
+export const MOCK_ABANDON_FALLBACK_ERROR = "终止模拟面试失败，请稍后重试。";
+export const MOCK_DELETE_FALLBACK_ERROR = "删除模拟面试记录失败，请稍后重试。";
 
 export type MockClientErrorCode =
   | "validation"
@@ -77,6 +79,14 @@ function describeError(error: unknown): string {
     return String((error as { message: unknown }).message);
   }
   return "unknown error";
+}
+
+/** 识别 PostgREST/PostgreSQL 的权限拒绝（RLS、表权限等），用于给出可操作的提示。 */
+function isPermissionDeniedError(error: unknown): boolean {
+  if (!error || typeof error !== "object") return false;
+  const { code, message } = error as { code?: unknown; message?: unknown };
+  if (code === "42501") return true;
+  return typeof message === "string" && /row-level security|permission denied/i.test(message);
 }
 
 /**
@@ -121,6 +131,16 @@ async function requireUser(supabase: BrowserSupabase): Promise<{ id: string }> {
   return data.user;
 }
 
+/** 场次 id 校验：缺少/非法时不发任何数据库请求。 */
+function normalizeMockSessionId(sessionId: string): string {
+  const id = typeof sessionId === "string" ? sessionId.trim() : "";
+  if (!id) throw new MockClientError("缺少模拟场次。", "validation");
+  if (!isMockSessionId(id)) {
+    throw new MockClientError("模拟场次链接不正确，请从模拟首页重新进入。", "validation");
+  }
+  return id;
+}
+
 export type LoadedMockSession = {
   session: MockSession;
   questions: MockSessionQuestion[];
@@ -133,11 +153,7 @@ export async function loadMockSession(sessionId: string): Promise<LoadedMockSess
   return runAction(
     "load_session",
     async () => {
-      const id = typeof sessionId === "string" ? sessionId.trim() : "";
-      if (!id) throw new MockClientError("缺少模拟场次。", "validation");
-      if (!isMockSessionId(id)) {
-        throw new MockClientError("模拟场次链接不正确，请从模拟首页重新进入。", "validation");
-      }
+      const id = normalizeMockSessionId(sessionId);
       const supabase = createClient();
       const user = await requireUser(supabase);
       const [sessionRes, questionsRes] = await Promise.all([
@@ -160,6 +176,89 @@ export async function loadMockSession(sessionId: string): Promise<LoadedMockSess
       };
     },
     MOCK_LOAD_FALLBACK_ERROR,
+  );
+}
+
+/**
+ * 终止进行中的模拟面试（本人）：把场次标为 abandoned（绝不标 completed），
+ * 并按字段语义记录终止时刻与从开始到终止的总用时。
+ * 只有 in_progress 能终止；重复或过期操作给出明确的冲突提示。
+ */
+export async function abandonMockSession(sessionId: string): Promise<MockSession> {
+  return runAction(
+    "abandon_session",
+    async () => {
+      const id = normalizeMockSessionId(sessionId);
+      const supabase = createClient();
+      const user = await requireUser(supabase);
+      const nowMs = Date.now();
+      const now = new Date(nowMs).toISOString();
+
+      const { data: currentSession, error: readError } = await supabase
+        .from("mock_sessions")
+        .select("id,status,started_at")
+        .eq("id", id)
+        .eq("user_id", user.id)
+        .maybeSingle();
+      if (readError) throw readError;
+      if (!currentSession) {
+        throw new MockClientError("没有找到这场模拟面试，可能已被删除或不属于当前账号。", "not_found");
+      }
+      if (currentSession.status !== "in_progress") {
+        throw new MockClientError("这场模拟已经结束，不能再次终止。", "conflict");
+      }
+
+      const totalSeconds = elapsedSeconds(currentSession.started_at, nowMs);
+      const { data: updated, error: updateError } = await supabase
+        .from("mock_sessions")
+        .update({ status: "abandoned", completed_at: now, total_seconds: totalSeconds })
+        .eq("id", id)
+        .eq("user_id", user.id)
+        .eq("status", "in_progress")
+        .select("*")
+        .maybeSingle();
+      if (updateError) {
+        if (isPermissionDeniedError(updateError)) {
+          throw new MockClientError("没有权限终止这场模拟面试，请确认已登录本人账号后重试。", "unknown");
+        }
+        throw updateError;
+      }
+      if (!updated) throw new MockClientError("当前状态已发生变化，请刷新页面后重试。", "conflict");
+      return updated as MockSession;
+    },
+    MOCK_ABANDON_FALLBACK_ERROR,
+  );
+}
+
+/**
+ * 删除本人的一场模拟面试记录：只删 mock_sessions 行，
+ * mock_session_questions 依赖外键 ON DELETE CASCADE 一并删除。
+ * 使用浏览器 Supabase client + RLS（不调用 service role）；返回被删行以识别 RLS 拒绝或记录缺失。
+ */
+export async function deleteMockSession(sessionId: string): Promise<void> {
+  return runAction(
+    "delete_session",
+    async () => {
+      const id = normalizeMockSessionId(sessionId);
+      const supabase = createClient();
+      const user = await requireUser(supabase);
+      const { data, error } = await supabase
+        .from("mock_sessions")
+        .delete()
+        .eq("id", id)
+        .eq("user_id", user.id)
+        .select("id");
+      if (error) {
+        if (isPermissionDeniedError(error)) {
+          throw new MockClientError("没有权限删除这条模拟面试记录，请确认已登录本人账号后重试。", "unknown");
+        }
+        throw error;
+      }
+      if (!data || data.length === 0) {
+        throw new MockClientError("没有找到这条模拟面试记录，可能已被删除或不属于当前账号。", "not_found");
+      }
+    },
+    MOCK_DELETE_FALLBACK_ERROR,
   );
 }
 
@@ -484,6 +583,9 @@ async function advanceMock(sessionQuestionId: string): Promise<AdvanceMockResult
     if (sessionError) throw sessionError;
     if (!rawSession) throw new MockClientError("没有找到这次模拟面试。", "not_found");
     const session = rawSession as MockSession;
+    if (session.status === "abandoned") {
+      throw new MockClientError("这场模拟面试已终止，无法继续作答。", "conflict");
+    }
     if (session.status !== "in_progress") {
       throw new MockClientError("这场模拟面试已经结束，可直接查看复盘。", "conflict");
     }

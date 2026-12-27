@@ -185,6 +185,150 @@ export function clearAIConfig(): void {
   }
 }
 
+/** 检测可用模型时的默认超时（毫秒）。 */
+const AI_MODELS_TIMEOUT_MS = 15_000;
+/** 调用方显式传入超时时的上限（毫秒），避免请求无限挂起。 */
+const AI_MODELS_MAX_TIMEOUT_MS = 120_000;
+/** 单次最多返回的模型数量，避免超长列表拖慢设置页。 */
+const AI_MODELS_MAX_COUNT = 300;
+
+export type FetchAvailableModelsInput = {
+  /** 设置页当前填写的 Base URL；沿用保存配置时的校验与规范化规则。 */
+  baseUrl: string;
+  /** 当前填写的或已保存的 API Key；为空时直接报错，不会隐式读取本地存储。 */
+  apiKey?: string | null;
+  /** 仅供测试或特殊场景注入短超时；默认 15 秒，上限 120 秒。 */
+  timeoutMs?: number;
+};
+
+export type AvailableModelsResult = {
+  /** 去重、排序并截断后的模型 ID；最多 300 个。 */
+  models: string[];
+  /** 去重后服务商返回的模型总数（可能大于 models.length）。 */
+  total: number;
+  /** 是否因数量上限而截断。 */
+  truncated: boolean;
+};
+
+const MISSING_MODELS_API_KEY_MESSAGE = "请先填写 API Key，再检测可用模型。";
+const MODELS_TIMEOUT_MESSAGE =
+  "检测模型列表超时：服务商没有及时响应，请检查网络后重试，或继续手动填写模型名称。";
+const MODELS_NETWORK_MESSAGE =
+  "无法连接模型列表接口：请检查网络或 Base URL；浏览器跨域（CORS）限制也可能导致请求失败，可继续手动填写模型名称。";
+const MODELS_UNPARSABLE_MESSAGE =
+  "服务商返回的模型列表无法解析：响应不是有效的 JSON，可能不支持 /models 接口，请继续手动填写模型名称。";
+const MODELS_UNKNOWN_SHAPE_MESSAGE =
+  "服务商返回的模型列表格式无法识别，可能不支持 OpenAI 兼容的 /models 接口，请继续手动填写模型名称。";
+const MODELS_EMPTY_MESSAGE = "服务商没有返回任何可用模型，请继续手动填写模型名称。";
+
+/** 把 HTTP 状态码映射为可直接展示的中文提示；不回传上游响应正文。 */
+function availableModelsHttpErrorMessage(status: number): string {
+  if (status === 401 || status === 403) {
+    return `API Key 无效或没有权限（HTTP ${status}）：请检查 API Key 与 Base URL 是否匹配，或继续手动填写模型名称。`;
+  }
+  if (status === 404) {
+    return "服务商未提供模型列表接口（HTTP 404）：该服务可能不支持 /models，请继续手动填写模型名称。";
+  }
+  if (status === 429) {
+    return "检测模型列表失败：请求过于频繁（HTTP 429），请稍后重试，或继续手动填写模型名称。";
+  }
+  return `检测模型列表失败：服务商返回 HTTP ${status}，请稍后重试，或继续手动填写模型名称。`;
+}
+
+/**
+ * 兼容常见的模型列表响应形态：OpenAI 的 { data: [{ id }] }、直接返回数组、
+ * 直接返回单个模型对象，以及 data 本身是对象的情况。无法识别时返回 null。
+ */
+function extractAvailableModelItems(payload: unknown): unknown[] | null {
+  if (Array.isArray(payload)) return payload;
+  if (!payload || typeof payload !== "object") return null;
+  const record = payload as { data?: unknown; id?: unknown };
+  if (Array.isArray(record.data)) return record.data;
+  if (typeof record.id === "string") return [payload];
+  if (record.data && typeof record.data === "object") return [record.data];
+  return null;
+}
+
+/** 从字符串或 { id } 条目中取出模型 ID；空值和非字符串 id 会被忽略。 */
+function readModelId(item: unknown): string | null {
+  if (typeof item === "string") return item.trim() || null;
+  if (!item || typeof item !== "object") return null;
+  const id = (item as { id?: unknown }).id;
+  if (typeof id !== "string") return null;
+  return id.trim() || null;
+}
+
+/**
+ * 检测服务商的可用模型列表：GET {baseUrl}/models（OpenAI 兼容）。
+ *
+ * 只做一次只读请求，不读写 localStorage、不修改任何配置；API Key 只放在
+ * Authorization 请求头中，不打印、不回显、不写入错误信息。失败时抛出可直接展示的中文错误，
+ * 区分无效 Key/无权限、不支持 /models、其他 HTTP 错误、超时与网络/CORS 问题。
+ */
+export async function fetchAvailableModels(
+  input: FetchAvailableModelsInput,
+): Promise<AvailableModelsResult> {
+  const baseUrl = validateBaseUrlInput(input.baseUrl);
+  if (!baseUrl.ok) throw new Error(baseUrl.error);
+
+  const rawKey = typeof input.apiKey === "string" ? input.apiKey : "";
+  if (!rawKey.trim()) throw new Error(MISSING_MODELS_API_KEY_MESSAGE);
+  const keyResult = validateApiKeyInput(rawKey);
+  if (!keyResult.ok) throw new Error(keyResult.error);
+
+  const requestedTimeout = typeof input.timeoutMs === "number" ? input.timeoutMs : Number.NaN;
+  const timeoutMs =
+    Number.isFinite(requestedTimeout) && requestedTimeout > 0
+      ? Math.min(requestedTimeout, AI_MODELS_MAX_TIMEOUT_MS)
+      : AI_MODELS_TIMEOUT_MS;
+
+  const controller = new AbortController();
+  const timer = setTimeout(() => controller.abort(), timeoutMs);
+  try {
+    let response: Response;
+    try {
+      response = await fetch(`${baseUrl.value}/models`, {
+        method: "GET",
+        headers: {
+          Authorization: `Bearer ${keyResult.value}`,
+          Accept: "application/json",
+        },
+        signal: controller.signal,
+        cache: "no-store",
+      });
+    } catch {
+      if (controller.signal.aborted) throw new Error(MODELS_TIMEOUT_MESSAGE);
+      throw new Error(MODELS_NETWORK_MESSAGE);
+    }
+
+    if (!response.ok) throw new Error(availableModelsHttpErrorMessage(response.status));
+
+    let payload: unknown;
+    try {
+      payload = await response.json();
+    } catch {
+      if (controller.signal.aborted) throw new Error(MODELS_TIMEOUT_MESSAGE);
+      throw new Error(MODELS_UNPARSABLE_MESSAGE);
+    }
+
+    const items = extractAvailableModelItems(payload);
+    if (!items) throw new Error(MODELS_UNKNOWN_SHAPE_MESSAGE);
+
+    const uniqueIds = Array.from(
+      new Set(items.map(readModelId).filter((id): id is string => Boolean(id))),
+    ).sort();
+    if (uniqueIds.length === 0) throw new Error(MODELS_EMPTY_MESSAGE);
+
+    return {
+      models: uniqueIds.slice(0, AI_MODELS_MAX_COUNT),
+      total: uniqueIds.length,
+      truncated: uniqueIds.length > AI_MODELS_MAX_COUNT,
+    };
+  } finally {
+    clearTimeout(timer);
+  }
+}
+
 type SpeakingQuestionRow = {
   id: string;
   category: string;
